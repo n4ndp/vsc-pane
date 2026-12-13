@@ -1,0 +1,8 @@
+# Local agent tooling
+.atl/
+
+# Local task tracking (ODD)
+odd/
+
+# Third-party source kept locally for reference only
+.reference/
