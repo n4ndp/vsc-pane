@@ -8,6 +8,7 @@ import { describePanes } from '../domain/pane-list';
 import { encodeError, encodeResult, isNotification, parseRequest, ProtocolFailure, type HostAttach, type HostNotification, type ProtocolError, type Request } from '../domain/protocol';
 import { listenOnLines, SocketInUseError, type ConnectionHandler, type LineConnection } from './line-server';
 import { createPaneRegistry, type PaneRegistry } from './panes';
+import { createPaneIo, type PaneIo } from './pane-io';
 import { createScreenRegistry, type ScreenRegistry } from './screens';
 import { isProcessAlive } from '../platform/processes';
 import { editorTabs, processTerminals } from './terminals';
@@ -22,6 +23,8 @@ export interface VshellApi {
 
 const socketPathKey = 'vsc-shell.socketPath';
 const hostAttachGraceMs = 2000;
+// A relay retries its attach every second, so after a reload its screen is back within this time.
+const relayReattachMs = 3000;
 const workbenchTimeoutMs = 15000;
 
 let server: Server | undefined;
@@ -54,6 +57,7 @@ interface Services {
   readonly panes: PaneRegistry;
   readonly screens: ScreenRegistry;
   readonly workbench: Workbench;
+  readonly paneIo: PaneIo;
 }
 
 type Answerable = Exclude<Request, HostNotification>;
@@ -74,6 +78,12 @@ async function respond(request: Answerable, connection: LineConnection, services
       return services.workbench.split(request);
     case 'pane.new':
       return services.workbench.newTab(request);
+    case 'pane.read':
+      return services.paneIo.read(request);
+    case 'pane.send-text':
+      return services.paneIo.sendText(request);
+    case 'pane.send-keys':
+      return services.paneIo.sendKeys(request);
   }
 }
 
@@ -153,7 +163,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vshell
   const panes = createPaneRegistry(context.workspaceState, isProcessAlive);
   const screens = createScreenRegistry();
   const workbench = createWorkbench({ panes, relayOptions: () => relayTerminalOptions(launch), timeoutMs: workbenchTimeoutMs });
-  const listening = await listenForWindow(context.workspaceState, process.env, handleConnection({ panes, screens, workbench }));
+  const listening = await listenForWindow(context.workspaceState, process.env, handleConnection({ panes, screens, workbench, paneIo: createPaneIo({ panes, screens, reattachMs: relayReattachMs }) }));
   const socketPath = listening.socketPath;
   server = listening.server;
   context.environmentVariableCollection.replace('VSHELL_SOCKET', socketPath);

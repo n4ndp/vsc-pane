@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
+import { ioScenarios } from './io-scenarios';
 import { splitScenarios } from './split-scenarios';
 import { closeAllTerminals, hasPaneLabel, nameOf, openTerminal, paneIdOf, pause, runInTerminal, scratchFile, timeoutMs, vshellApi, waitFor, type ListedPane } from './support';
 
@@ -158,6 +159,7 @@ interface ReloadState {
 
 const reloadStatePath = (): string => scratchFile('reload-state.json');
 const inputSettleMs = 1000;
+const beforeReloadMarker = 'before-reload-marker';
 
 async function prepareReload(): Promise<void> {
   await closeAllTerminals();
@@ -170,7 +172,7 @@ async function prepareReload(): Promise<void> {
   // VS Code relaunches terminals that never had input when an extension contributes environment variables
   // (terminal.integrated.environmentChangesRelaunch); panes in use are the ones that must keep their ids.
   [relayed, userOpened].forEach((terminal) => {
-    terminal.sendText('true');
+    terminal.sendText(`echo ${beforeReloadMarker}`);
   });
   await pause(inputSettleMs);
   const state: ReloadState = { relayId: paneIdOf(relayed), userOpenedId: paneIdOf(userOpened), processIds: [await relayed.processId, await userOpened.processId] };
@@ -218,8 +220,22 @@ async function newPaneAfterReloadGetsNewId(): Promise<void> {
   assert.ok(paneIdOf(terminal) > Math.max(relayId, userOpenedId), `new id ${String(paneIdOf(terminal))} is above the ids before the reload`);
 }
 
+// The relay attaches again with a snapshot, so output written before the reload can still be read.
+async function screenSurvivesReload(): Promise<void> {
+  const { relayId, userOpenedId } = readReloadState();
+  await vshellApi();
+  await waitFor(() => paneWithId(userOpenedId) !== undefined, 'the user-opened pane');
+  const caller = paneWithId(userOpenedId);
+  assert.ok(caller);
+  const { stdout, stderr, status } = await runInTerminal(caller, `vshell pane read --pane ${String(relayId)}`, 'read-after-reload');
+  assert.equal(status, '0', `pane read after the reload failed: ${stderr}`);
+  const { text } = JSON.parse(stdout) as { text: string };
+  assert.ok(text.split('\n').includes(beforeReloadMarker), `output from before the reload in ${JSON.stringify(text)}`);
+}
+
 export const afterReloadScenarios: Readonly<Record<string, Scenario>> = {
   panesKeepTheirIdsAfterReload,
+  screenSurvivesReload,
   labelsStayLiveAfterReload,
   everyTerminalIsListedAfterReload,
   newPaneAfterReloadGetsNewId,
@@ -238,5 +254,6 @@ export const scenarios: Readonly<Record<string, Scenario>> = {
   paneListDescribesPanes,
   unknownCommandIsAUsageError,
   ...splitScenarios,
+  ...ioScenarios,
   prepareReload,
 };

@@ -1,3 +1,5 @@
+import { isKnownKey, unknownKeyMessage } from './keys';
+
 export type ErrorCode = 'bad_request' | 'unknown_method' | 'internal_error' | 'unknown_caller' | 'unknown_pane' | 'anchor_in_panel' | 'anchor_not_found' | 'attach_conflict' | 'uncaptured' | 'timeout';
 
 export interface ProtocolError {
@@ -9,11 +11,24 @@ export const directions = ['left', 'right', 'up', 'down'] as const;
 
 export type Direction = (typeof directions)[number];
 
-export interface PaneTarget {
+export const readSources = ['recent', 'visible'] as const;
+
+export interface PaneAddress {
   readonly ancestorPids: readonly number[];
   readonly pane: number | undefined;
+}
+
+export interface PaneTarget extends PaneAddress {
   readonly command: string | undefined;
 }
+
+export type ReadSource = { readonly source: 'recent'; readonly lines: number } | { readonly source: 'visible' };
+
+export type ReadRequest = { readonly method: 'pane.read' } & PaneAddress & ReadSource;
+
+export type SendTextRequest = { readonly method: 'pane.send-text'; readonly text: string } & PaneAddress;
+
+export type SendKeysRequest = { readonly method: 'pane.send-keys'; readonly keys: readonly string[] } & PaneAddress;
 
 export type SplitRequest = { readonly method: 'pane.split'; readonly direction: Direction } & PaneTarget;
 
@@ -40,7 +55,10 @@ export type Request =
   | HostNotification
   | { readonly method: 'pane.list' }
   | SplitRequest
-  | NewTabRequest;
+  | NewTabRequest
+  | ReadRequest
+  | SendTextRequest
+  | SendKeysRequest;
 
 export type ParsedRequest = Request | { readonly error: ProtocolError };
 
@@ -99,10 +117,34 @@ function hostAttach(message: Message): HostAttach {
   return { method: 'host.attach', hostPid: positiveInteger(message, 'hostPid'), shellPid: optionalPositiveInteger(message, 'shellPid'), screen: hostScreen(message) };
 }
 
-function paneTarget(message: Message): PaneTarget {
+function paneAddress(message: Message): PaneAddress {
   const ancestorPids = message['ancestorPids'];
   if (!Array.isArray(ancestorPids) || !ancestorPids.every(isPositiveInteger)) throw badRequest('ancestorPids must be a list of positive integers');
-  return { ancestorPids, pane: optionalPositiveInteger(message, 'pane'), command: optionalString(message, 'command') };
+  return { ancestorPids, pane: optionalPositiveInteger(message, 'pane') };
+}
+
+const paneTarget = (message: Message): PaneTarget => ({ ...paneAddress(message), command: optionalString(message, 'command') });
+
+function nonEmptyText(message: Message): string {
+  const text = message['text'];
+  if (typeof text !== 'string' || text === '') throw badRequest('text must be a non-empty string');
+  return text;
+}
+
+function keyList(message: Message): readonly string[] {
+  const keys = message['keys'];
+  if (!Array.isArray(keys) || keys.length === 0 || !keys.every((key) => typeof key === 'string')) throw badRequest('keys must be a non-empty list of key names');
+  const unknown = keys.find((key) => !isKnownKey(key));
+  if (unknown !== undefined) throw badRequest(unknownKeyMessage(unknown));
+  return keys;
+}
+
+function readSource(message: Message): ReadSource {
+  const source = message['source'];
+  if (source === 'recent') return { source, lines: positiveInteger(message, 'lines') };
+  if (source !== 'visible') throw badRequest(`source must be one of ${readSources.join(', ')}`);
+  if (message['lines'] !== undefined) throw badRequest('lines applies to source recent only');
+  return { source };
 }
 
 function splitRequest(message: Message): SplitRequest {
@@ -118,6 +160,9 @@ const readers: Readonly<Record<string, (message: Message) => Request>> = {
   'pane.list': () => ({ method: 'pane.list' }),
   'pane.split': splitRequest,
   'pane.new': (message) => ({ method: 'pane.new', ...paneTarget(message) }),
+  'pane.read': (message) => ({ method: 'pane.read', ...paneAddress(message), ...readSource(message) }),
+  'pane.send-text': (message) => ({ method: 'pane.send-text', ...paneAddress(message), text: nonEmptyText(message) }),
+  'pane.send-keys': (message) => ({ method: 'pane.send-keys', ...paneAddress(message), keys: keyList(message) }),
 };
 
 function readRequest(message: Message): ParsedRequest {

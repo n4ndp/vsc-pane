@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
+import { keyNames } from '../../src/domain/keys';
 import { encodeError, encodeResult, parseRequest } from '../../src/domain/protocol';
 
 describe('parseRequest', () => {
@@ -81,6 +82,29 @@ describe('parseRequest', () => {
 
   it('rejects a command that is not text', () => {
     assert.deepEqual(parseRequest('{"method":"pane.new","ancestorPids":[7],"command":5}'), { error: { code: 'bad_request', message: 'command must be a string' } });
+  });
+
+  it('accepts a read of the recent lines or of the visible rows of a pane', () => {
+    assert.deepEqual(parseRequest('{"method":"pane.read","ancestorPids":[7],"pane":2,"source":"recent","lines":20}'), { method: 'pane.read', ancestorPids: [7], pane: 2, source: 'recent', lines: 20 });
+    assert.deepEqual(parseRequest('{"method":"pane.read","ancestorPids":[7],"source":"visible"}'), { method: 'pane.read', ancestorPids: [7], pane: undefined, source: 'visible' });
+  });
+
+  it('rejects a read without a known source or with lines the source does not take', () => {
+    assert.deepEqual(parseRequest('{"method":"pane.read","ancestorPids":[7],"source":"all"}'), { error: { code: 'bad_request', message: 'source must be one of recent, visible' } });
+    assert.deepEqual(parseRequest('{"method":"pane.read","ancestorPids":[7],"source":"recent"}'), { error: { code: 'bad_request', message: 'lines must be a positive integer' } });
+    assert.deepEqual(parseRequest('{"method":"pane.read","ancestorPids":[7],"source":"visible","lines":3}'), { error: { code: 'bad_request', message: 'lines applies to source recent only' } });
+  });
+
+  it('accepts text and keys to send to a pane', () => {
+    assert.deepEqual(parseRequest('{"method":"pane.send-text","ancestorPids":[7],"pane":2,"text":"ls -la"}'), { method: 'pane.send-text', ancestorPids: [7], pane: 2, text: 'ls -la' });
+    assert.deepEqual(parseRequest('{"method":"pane.send-keys","ancestorPids":[7],"keys":["up","enter"]}'), { method: 'pane.send-keys', ancestorPids: [7], pane: undefined, keys: ['up', 'enter'] });
+  });
+
+  it('rejects empty text and keys that are not named keys', () => {
+    assert.deepEqual(parseRequest('{"method":"pane.send-text","ancestorPids":[7],"text":""}'), { error: { code: 'bad_request', message: 'text must be a non-empty string' } });
+    assert.deepEqual(parseRequest('{"method":"pane.send-keys","ancestorPids":[7],"keys":[]}'), { error: { code: 'bad_request', message: 'keys must be a non-empty list of key names' } });
+    assert.deepEqual(parseRequest('{"method":"pane.send-keys","ancestorPids":[7],"keys":"enter"}'), { error: { code: 'bad_request', message: 'keys must be a non-empty list of key names' } });
+    assert.deepEqual(parseRequest('{"method":"pane.send-keys","ancestorPids":[7],"keys":["up","f13"]}'), { error: { code: 'bad_request', message: `unknown key "f13"; known keys: ${keyNames.join(', ')}` } });
   });
 
   it('accepts a pane list request', () => {

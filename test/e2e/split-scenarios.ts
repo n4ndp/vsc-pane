@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
-import { hasPaneLabel, nameOf, openTerminal, paneIdOf, pause, runInTerminal, scratchFile, vshellApi, waitFor, type ListedPane } from './support';
+import { hasPaneLabel, nameOf, openTerminal, paneIdOf, pause, runInTerminal, scratchFile, vshellApi, vshellError, waitFor, type ListedPane } from './support';
 
 interface Rect {
   readonly left: number;
@@ -93,12 +93,6 @@ async function vshell(caller: vscode.Terminal, args: string, outputName: string)
   const { id } = JSON.parse(stdout) as { id: number };
   assert.ok(paneWithId(id), `pane ${String(id)} exists`);
   return id;
-}
-
-async function vshellError(caller: vscode.Terminal, args: string, outputName: string): Promise<{ status: string; error: { code: string; message: string } }> {
-  const { stdout, stderr, status } = await runInTerminal(caller, `vshell ${args}`, outputName);
-  assert.equal(stdout, '', `vshell ${args} printed nothing on stdout`);
-  return { status, ...(JSON.parse(stderr) as { error: { code: string; message: string } }) };
 }
 
 const assertCallerFocused = (caller: vscode.Terminal, after: string): void => {
