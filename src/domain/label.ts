@@ -31,7 +31,8 @@ const sameText = (left: string, right: string): boolean => left.toLowerCase() ==
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 const isLocation = (word: string): boolean => /^(~$|~\/|\/)/.test(word.replace(wrapping, ''));
 
-export function programOf(name: string): Program {
+export function programOf(processName: string): Program {
+  const name = processName.slice(processName.lastIndexOf('/') + 1).replace(/^-/, '');
   return { name, shell: shells.has(name), agent: agents.has(name) };
 }
 

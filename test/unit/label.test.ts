@@ -80,4 +80,9 @@ describe('programOf', () => {
     assert.deepEqual(programOf('claude'), { name: 'claude', shell: false, agent: true });
     assert.deepEqual(programOf('npm'), { name: 'npm', shell: false, agent: false });
   });
+
+  it('reads the name from a process path or a login shell', () => {
+    assert.equal(programOf('/usr/bin/zsh').name, 'zsh');
+    assert.equal(programOf('-bash').name, 'bash');
+  });
 });

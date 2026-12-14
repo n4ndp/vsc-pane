@@ -1,15 +1,14 @@
 import { strict as assert } from 'node:assert';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
+import { closeAllTerminals, nameOf, openTerminal, scratchFile, vshellApi, waitFor } from './support';
 
-const extensionId = 'n4ndp.vsc-shell';
+const editor = { viewColumn: vscode.ViewColumn.Active };
 
 async function extensionActivates(): Promise<void> {
-  const extension = vscode.extensions.getExtension(extensionId);
-  assert.ok(extension, `${extensionId} is installed`);
-  await extension.activate();
-  assert.equal(extension.isActive, true);
+  const api = await vshellApi();
+  assert.ok(existsSync(api.socketPath), `socket ${api.socketPath} exists`);
 }
 
 function profileHasExpectedHome(): Promise<void> {
@@ -20,7 +19,36 @@ function profileHasExpectedHome(): Promise<void> {
   return Promise.resolve();
 }
 
+async function relayTerminalShowsPaneId(): Promise<void> {
+  await closeAllTerminals();
+  const api = await vshellApi();
+  const terminal = await openTerminal({ ...api.relayTerminalOptions(), location: editor });
+  await waitFor(() => /^\d+ · /.test(nameOf(terminal)), `label with a pane id, last seen "${nameOf(terminal)}"`);
+}
+
+async function relayShellRunsCommandsWithSocket(): Promise<void> {
+  await closeAllTerminals();
+  const api = await vshellApi();
+  const terminal = await openTerminal({ ...api.relayTerminalOptions(), location: editor });
+  const output = scratchFile('relay-socket.txt');
+  terminal.sendText(`printf '%s' "$VSHELL_SOCKET" > '${output}'`);
+  await waitFor(() => existsSync(output) && readFileSync(output, 'utf8') !== '', 'the inner shell to write the socket path');
+  assert.equal(readFileSync(output, 'utf8'), api.socketPath);
+}
+
+async function programTitleReachesLabel(): Promise<void> {
+  await closeAllTerminals();
+  const api = await vshellApi();
+  const terminal = await openTerminal({ ...api.relayTerminalOptions(), location: editor });
+  await waitFor(() => /^\d+ · /.test(nameOf(terminal)), 'label with a pane id');
+  terminal.sendText(String.raw`printf '\033]0;Fix login bug\007'; sleep 3`);
+  await waitFor(() => / · Fix login bug( · |$)/.test(nameOf(terminal)), `label with the program title, last seen "${nameOf(terminal)}"`);
+}
+
 export const scenarios: Readonly<Record<string, () => Promise<void>>> = {
   extensionActivates,
   profileHasExpectedHome,
+  relayTerminalShowsPaneId,
+  relayShellRunsCommandsWithSocket,
+  programTitleReachesLabel,
 };
