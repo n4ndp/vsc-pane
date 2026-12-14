@@ -154,6 +154,9 @@ async function inputReachesPanesWithoutAScreen(): Promise<void> {
   assert.equal(unknownKey.status, '2');
   assert.match(unknownKey.error.message, /^unknown key "f13"; known keys: enter, /);
   assert.deepEqual(await vshellError(caller, 'pane send-text', 'text-missing'), { status: '2', error: { code: 'usage', message: '"pane send-text" needs --text <text>' } });
+  const unknownPane = { status: '1', error: { code: 'unknown_pane', message: 'there is no pane 999' } };
+  assert.deepEqual(await vshellError(caller, 'pane send-text --pane 999 --text x', 'text-unknown-pane'), unknownPane);
+  assert.deepEqual(await vshellError(caller, 'pane send-keys --pane 999 --keys enter', 'keys-unknown-pane'), unknownPane);
 }
 
 async function readAndSendReachPanelPanes(): Promise<void> {
