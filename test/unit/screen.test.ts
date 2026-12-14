@@ -5,7 +5,7 @@ import { createScreen, type Screen } from '../../src/emulator/screen';
 async function screenWith(output: string, size = { columns: 20, rows: 5 }): Promise<Screen> {
   const screen = createScreen({ ...size, snapshot: '' });
   screen.write(output);
-  await screen.settled();
+  await screen.whenParsed(() => undefined);
   return screen;
 }
 
@@ -42,30 +42,54 @@ describe('screen', () => {
     const screen = await screenWith('\u001b[?1h');
     assert.equal(screen.applicationCursorKeys(), true);
     screen.write('\u001b[?1l');
-    await screen.settled();
-    assert.equal(screen.applicationCursorKeys(), false);
+    assert.equal(await screen.whenParsed(() => screen.applicationCursorKeys()), false);
   });
 
   it('rebuilds text and modes from a snapshot of another screen', async () => {
     const source = await screenWith('\u001b[?1hfirst\r\n\u001b[32msecond\u001b[0m\r\n');
     const copy = createScreen({ columns: 20, rows: 5, snapshot: source.snapshot(1000) });
-    await copy.settled();
-    assert.deepEqual(copy.recentLines(5), ['first', 'second']);
+    assert.deepEqual(await copy.whenParsed(() => copy.recentLines(5)), ['first', 'second']);
     assert.equal(copy.applicationCursorKeys(), true);
   });
 
   it('takes a snapshot of the screen alone when asked for no scrollback', async () => {
     const source = await screenWith(Array.from({ length: 8 }, (_, index) => `row ${String(index)}`).join('\r\n'));
     const copy = createScreen({ columns: 20, rows: 5, snapshot: source.snapshot(0) });
-    await copy.settled();
-    assert.deepEqual(copy.recentLines(10), ['row 3', 'row 4', 'row 5', 'row 6', 'row 7']);
+    assert.deepEqual(await copy.whenParsed(() => copy.recentLines(10)), ['row 3', 'row 4', 'row 5', 'row 6', 'row 7']);
   });
 
   it('rewraps its rows when the terminal is resized', async () => {
     const screen = await screenWith('0123456789abcdef', { columns: 10, rows: 5 });
     screen.resize({ columns: 20, rows: 5 });
-    await screen.settled();
-    assert.deepEqual(screen.visibleLines(), ['0123456789abcdef']);
+    assert.deepEqual(await screen.whenParsed(() => screen.visibleLines()), ['0123456789abcdef']);
     assert.equal(screen.size().columns, 20);
+  });
+
+  it('reads the screen as it was when the read was asked for, without output written after', async () => {
+    const screen = createScreen({ columns: 20, rows: 5, snapshot: '' });
+    screen.write('A\r\n');
+    const snapshot = screen.whenParsed(() => screen.snapshot(0));
+    screen.write('B\r\n');
+    const copy = createScreen({ columns: 20, rows: 5, snapshot: await snapshot });
+    assert.deepEqual(await copy.whenParsed(() => copy.recentLines(5)), ['A']);
+  });
+
+  it('answers a pending read when the screen is disposed', { timeout: 2000 }, async () => {
+    const screen = createScreen({ columns: 20, rows: 5, snapshot: 'before\r\n' });
+    const pending = screen.whenParsed(() => screen.recentLines(5));
+    screen.dispose();
+    assert.ok(Array.isArray(await pending));
+  });
+
+  it('reads only the alternate screen while a full-screen program shows it', async () => {
+    const screen = await screenWith('main\r\n\u001b[?1049hALT');
+    assert.deepEqual(screen.recentLines(5), ['', 'ALT']);
+    screen.write('\u001b[?1049l');
+    assert.deepEqual(await screen.whenParsed(() => screen.recentLines(5)), ['main']);
+  });
+
+  it('counts a wrapped line once when reading recent lines', async () => {
+    const screen = await screenWith('first\r\n0123456789abcdefghij', { columns: 10, rows: 5 });
+    assert.deepEqual(screen.recentLines(1), ['0123456789abcdefghij']);
   });
 });

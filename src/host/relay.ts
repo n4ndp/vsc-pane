@@ -47,12 +47,17 @@ function scheduleLabel(shell: IPty, state: RelayState, home: string): void {
   }, labelDelayMs);
 }
 
-function readPaneId(line: string): number | undefined {
+interface AttachReply {
+  readonly paneId: number | undefined;
+  readonly refused: boolean;
+}
+
+function readReply(line: string): AttachReply {
   try {
-    const reply = JSON.parse(line) as { result?: { paneId?: unknown } };
-    return typeof reply.result?.paneId === 'number' ? reply.result.paneId : undefined;
+    const reply = JSON.parse(line) as { result?: { paneId?: unknown }; error?: unknown };
+    return { paneId: typeof reply.result?.paneId === 'number' ? reply.result.paneId : undefined, refused: reply.error !== undefined };
   } catch {
-    return undefined;
+    return { paneId: undefined, refused: false };
   }
 }
 
@@ -67,31 +72,35 @@ function report({ state }: Relay, notification: HostNotification): void {
   else mirror.socket.write(line);
 }
 
-// The scrollback goes with the snapshot when the line still fits; otherwise only the screen does.
+// The scrollback goes with the snapshot when the line still fits; otherwise only the screen, or an empty screen of the same size.
 function attachLine({ shell, screen }: Relay): string {
-  const line = (scrollback: number): string => encodeLine({ method: 'host.attach', hostPid: process.pid, shellPid: shell.pid, ...screen.size(), snapshot: screen.snapshot(scrollback) });
-  const withScrollback = line(scrollbackRows);
-  return withScrollback.length <= maxLineLength ? withScrollback : line(0);
+  const line = (snapshot: string): string => encodeLine({ method: 'host.attach', hostPid: process.pid, shellPid: shell.pid, ...screen.size(), snapshot });
+  const withScrollback = line(screen.snapshot(scrollbackRows));
+  if (withScrollback.length <= maxLineLength) return withScrollback;
+  const screenOnly = line(screen.snapshot(0));
+  return screenOnly.length <= maxLineLength ? screenOnly : line('');
 }
 
 // Output parsed before the snapshot is in it; output that arrives later waits in the queue until the attach is sent.
 function sendAttach(relay: Relay, mirror: Mirror): void {
-  void relay.screen.settled().then(() => {
+  void relay.screen.whenParsed(() => attachLine(relay)).then((line) => {
     if (mirror.socket.destroyed) return;
-    mirror.socket.write(attachLine(relay));
+    mirror.socket.write(line);
     mirror.queued.splice(0).forEach((line) => mirror.socket.write(line));
     mirror.ready = true;
   });
 }
 
+// Only the attach gets a reply; an error means the extension refused this connection, so the relay tries a new one.
 function onReplies(socket: Socket, onPaneId: (paneId: number) => void): void {
   let buffered = '';
   socket.setEncoding('utf8');
   socket.on('data', (data: string) => {
     const lines = (buffered + data).split('\n');
     buffered = lines.pop() ?? '';
-    lines.map(readPaneId).forEach((paneId) => {
+    lines.map(readReply).forEach(({ paneId, refused }) => {
       if (paneId !== undefined) onPaneId(paneId);
+      if (refused) socket.destroy();
     });
   });
 }
