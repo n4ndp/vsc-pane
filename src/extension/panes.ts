@@ -1,5 +1,5 @@
 import type * as vscode from 'vscode';
-import { assignPaneId, emptyPaneIds, releasePaneId, type PaneIdState } from '../domain/pane-ids';
+import { assignPaneId, emptyPaneIds, releasePaneId, retainPaneIds, type PaneIdState } from '../domain/pane-ids';
 import type { PaneIdentity } from '../domain/pane-list';
 
 const paneIdsKey = 'vsc-shell.paneIds';
@@ -14,10 +14,12 @@ export interface PaneRegistry {
 
 const hostKey = (hostPid: number): string => `host:${String(hostPid)}`;
 const otherKey = (processId: number): string => `process:${String(processId)}`;
+const processIdOfKey = (key: string): number => Number(key.slice(key.indexOf(':') + 1));
 
-// Ids live in workspace state so relays that survive a window reload keep their numbers.
-export function createPaneRegistry(memento: vscode.Memento): PaneRegistry {
-  let state = memento.get<PaneIdState>(paneIdsKey) ?? emptyPaneIds;
+// Ids live in workspace state so relays that survive a window reload keep their numbers; ids of processes
+// that ended while no close event could fire (a quit or a crash) are dropped so a reused pid cannot inherit them.
+export function createPaneRegistry(memento: vscode.Memento, isAlive: (processId: number) => boolean): PaneRegistry {
+  let state = retainPaneIds(memento.get<PaneIdState>(paneIdsKey) ?? emptyPaneIds, (key) => isAlive(processIdOfKey(key)));
   const attachedHosts = new Set<number>();
   const hostWaiters = new Map<number, () => void>();
   const save = (next: PaneIdState): void => {

@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:net';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
+import { exposedApi } from '../domain/extension-api';
 import { describePanes } from '../domain/pane-list';
 import { encodeError, encodeResult, parseRequest } from '../domain/protocol';
-import { listenOnLines } from './line-server';
+import { listenOnLines, SocketInUseError, type LineHandler } from './line-server';
 import { createPaneRegistry, type PaneRegistry } from './panes';
+import { isProcessAlive } from './processes';
 import { confirmDefaultProfile, installDefaultProfile, refreshInstalledProfile, relayTerminalOptions, writeCliLauncher, writeLauncher, type RelayLaunch } from './relay-launch';
 
 export interface VshellApi {
@@ -20,12 +22,28 @@ const hostAttachGraceMs = 2000;
 
 let server: Server | undefined;
 
-function socketPathFor(memento: vscode.Memento, env: NodeJS.ProcessEnv): string {
-  const stored = memento.get<string>(socketPathKey);
-  if (stored !== undefined) return stored;
-  const socketPath = join(env['XDG_RUNTIME_DIR'] ?? tmpdir(), 'vsc-shell', `${randomUUID().slice(0, 8)}.sock`);
+// Without XDG_RUNTIME_DIR the shared temp directory gets a per-user subdirectory, so no other user can own it first.
+function socketDirectory(env: NodeJS.ProcessEnv): string {
+  const runtimeDir = env['XDG_RUNTIME_DIR'];
+  return runtimeDir === undefined || runtimeDir === '' ? join(tmpdir(), `vsc-shell-${String(userInfo().uid)}`) : join(runtimeDir, 'vsc-shell');
+}
+
+function newSocketPath(memento: vscode.Memento, env: NodeJS.ProcessEnv): string {
+  const socketPath = join(socketDirectory(env), `${randomUUID().slice(0, 8)}.sock`);
   void memento.update(socketPathKey, socketPath);
   return socketPath;
+}
+
+// The stored path lets relays find the window again after a reload; if another window serves it, this one moves.
+async function listenForWindow(memento: vscode.Memento, env: NodeJS.ProcessEnv, onLine: LineHandler): Promise<{ server: Server; socketPath: string }> {
+  const stored = memento.get<string>(socketPathKey) ?? newSocketPath(memento, env);
+  try {
+    return { server: await listenOnLines(stored, onLine), socketPath: stored };
+  } catch (error) {
+    if (!(error instanceof SocketInUseError)) throw error;
+    const socketPath = newSocketPath(memento, env);
+    return { server: await listenOnLines(socketPath, onLine), socketPath };
+  }
 }
 
 function handleLine(panes: PaneRegistry): (line: string, reply: (text: string) => void) => void {
@@ -73,20 +91,25 @@ function releaseClosedPanes(panes: PaneRegistry): vscode.Disposable {
 }
 
 // Terminals of other profiles have no relay to publish a label; they get their bare id while they still have focus.
-function labelOtherProfileTerminals(panes: PaneRegistry): vscode.Disposable {
-  return vscode.window.onDidOpenTerminal(async (terminal) => {
-    const processId = await terminal.processId;
-    if (processId === undefined || (await panes.waitForHost(processId, hostAttachGraceMs))) return;
-    const id = panes.attachOtherProcess(processId);
-    if (vscode.window.activeTerminal !== terminal) return;
-    await vscode.commands.executeCommand('workbench.action.terminal.renameWithArg', { name: String(id) });
-  });
+async function numberTerminal(panes: PaneRegistry, terminal: vscode.Terminal): Promise<void> {
+  const processId = await terminal.processId;
+  if (processId === undefined || panes.identityOf(processId) !== undefined || (await panes.waitForHost(processId, hostAttachGraceMs))) return;
+  const id = panes.attachOtherProcess(processId);
+  if (vscode.window.activeTerminal !== terminal) return;
+  await vscode.commands.executeCommand('workbench.action.terminal.renameWithArg', { name: String(id) });
 }
 
-export async function activate(context: vscode.ExtensionContext): Promise<VshellApi> {
-  const socketPath = socketPathFor(context.workspaceState, process.env);
-  const panes = createPaneRegistry(context.workspaceState);
-  server = await listenOnLines(socketPath, handleLine(panes));
+// Terminals opened before activation are numbered too, so every terminal of the window has an id.
+function numberTerminals(panes: PaneRegistry): vscode.Disposable {
+  vscode.window.terminals.forEach((terminal) => void numberTerminal(panes, terminal));
+  return vscode.window.onDidOpenTerminal((terminal) => numberTerminal(panes, terminal));
+}
+
+export async function activate(context: vscode.ExtensionContext): Promise<VshellApi | undefined> {
+  const panes = createPaneRegistry(context.workspaceState, isProcessAlive);
+  const listening = await listenForWindow(context.workspaceState, process.env, handleLine(panes));
+  const socketPath = listening.socketPath;
+  server = listening.server;
   context.environmentVariableCollection.replace('VSHELL_SOCKET', socketPath);
   const storageDir = context.globalStorageUri.fsPath;
   const cliBin = writeCliLauncher(storageDir, process.execPath, context.asAbsolutePath(join('out', 'src', 'cli', 'vshell.js')));
@@ -96,14 +119,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vshell
   await refreshInstalledProfile(launch);
   context.subscriptions.push(
     releaseClosedPanes(panes),
-    labelOtherProfileTerminals(panes),
+    numberTerminals(panes),
     vscode.commands.registerCommand('vsc-shell.useAsDefaultProfile', () => confirmDefaultProfile(launch)),
   );
-  return {
-    socketPath,
-    relayTerminalOptions: () => relayTerminalOptions(launch),
-    installDefaultProfile: () => installDefaultProfile(launch),
-  };
+  const api: VshellApi = { socketPath, relayTerminalOptions: () => relayTerminalOptions(launch), installDefaultProfile: () => installDefaultProfile(launch) };
+  return exposedApi(api, { production: context.extensionMode === vscode.ExtensionMode.Production });
 }
 
 export function deactivate(): void {

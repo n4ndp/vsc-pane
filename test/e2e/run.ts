@@ -52,10 +52,10 @@ function profileEnvironment(profile: ProfileName, scratch: string, env: NodeJS.P
 function writeDriverExtension(scratch: string, profile: ProfileName): string {
   const driverDir = join(scratch, 'driver');
   mkdirSync(driverDir);
-  const manifest = { name: 'vsc-shell-e2e-driver', publisher: 'n4ndp', version: '0.0.0', engines: { vscode: '^1.150.0' }, main: './driver.js', activationEvents: ['onStartupFinished'] };
+  const manifest = { name: 'vsc-shell-e2e-driver', publisher: 'n4ndp', version: '0.0.0', engines: { vscode: '^1.150.0' }, main: './driver.js', activationEvents: ['*'] };
   writeFileSync(join(driverDir, 'package.json'), JSON.stringify(manifest));
   const entry = join(repositoryRoot, 'out', 'test', 'e2e', 'driver.js');
-  writeFileSync(join(driverDir, 'driver.js'), `exports.activate = () => require(${JSON.stringify(entry)}).start(${JSON.stringify(scratch)}, ${JSON.stringify(profile)});\n`);
+  writeFileSync(join(driverDir, 'driver.js'), `exports.activate = () => { void require(${JSON.stringify(entry)}).start(${JSON.stringify(scratch)}, ${JSON.stringify(profile)}); };\n`);
   return driverDir;
 }
 

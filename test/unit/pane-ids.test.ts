@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
-import { assignPaneId, emptyPaneIds, releasePaneId } from '../../src/domain/pane-ids';
+import { assignPaneId, emptyPaneIds, releasePaneId, retainPaneIds } from '../../src/domain/pane-ids';
 
 describe('pane ids', () => {
   it('numbers panes from 1 in opening order', () => {
@@ -20,5 +20,12 @@ describe('pane ids', () => {
     const released = releasePaneId(first.state, 'host:100');
     assert.equal(assignPaneId(released, 'host:300').id, 2);
     assert.equal(assignPaneId(released, 'host:100').id, 2);
+  });
+
+  it('forgets panes whose processes are gone without lowering the next id', () => {
+    const first = assignPaneId(emptyPaneIds, 'host:100');
+    const second = assignPaneId(first.state, 'process:200');
+    const retained = retainPaneIds(second.state, (key) => key === 'host:100');
+    assert.deepEqual(retained, { next: 3, assigned: { 'host:100': 1 } });
   });
 });

@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
-import { closeAllTerminals, nameOf, openTerminal, pause, scratchFile, vshellApi, waitFor } from './support';
+import { closeAllTerminals, nameOf, openTerminal, pause, scratchFile, timeoutMs, vshellApi, waitFor } from './support';
 
 const editor = { viewColumn: vscode.ViewColumn.Active };
 
@@ -100,6 +100,26 @@ async function runInTerminal(terminal: vscode.Terminal, command: string, outputN
   return { stdout: readFileSync(stdout, 'utf8'), stderr: readFileSync(stderr, 'utf8'), status: readFileSync(status, 'utf8').trim() };
 }
 
+// Terminals without a relay are numbered once the host attach grace has passed, so the list is polled.
+async function listUntilEveryTerminalIsNumbered(caller: vscode.Terminal, outputName: string): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  let listed: ListedPane[] = [];
+  for (let attempt = 1; listed.length !== vscode.window.terminals.length; attempt += 1) {
+    assert.ok(Date.now() < deadline, `every terminal in pane list: ${String(vscode.window.terminals.length)} terminals, listed ${JSON.stringify(listed)}`);
+    const { stdout } = await runInTerminal(caller, 'vshell pane list', `${outputName}-${String(attempt)}`);
+    listed = (JSON.parse(stdout) as { panes: ListedPane[] }).panes;
+  }
+}
+
+async function terminalOpenedBeforeActivationGetsAnId(): Promise<void> {
+  const { vshellActive } = JSON.parse(readFileSync(scratchFile('pre-activation.json'), 'utf8')) as { vshellActive: boolean };
+  assert.equal(vshellActive, false, 'the terminal was opened before vsc-shell activated');
+  const api = await vshellApi();
+  const caller = await openTerminal({ ...api.relayTerminalOptions(), location: editor });
+  await waitFor(() => hasPaneLabel(caller), 'the caller labelled');
+  await listUntilEveryTerminalIsNumbered(caller, 'pre-activation');
+}
+
 async function paneListDescribesPanes(): Promise<void> {
   await closeAllTerminals();
   const api = await vshellApi();
@@ -164,7 +184,9 @@ async function prepareReload(): Promise<void> {
   const api = await vshellApi();
   const relayed = await openTerminal({ ...api.relayTerminalOptions(), location: editor });
   const userOpened = await openFromDefaultProfile();
-  await waitFor(() => hasPaneLabel(relayed) && hasPaneLabel(userOpened), 'both panes labelled before the reload');
+  const untouchedOther = await openTerminal({ shellPath: '/bin/sh', location: vscode.TerminalLocation.Panel });
+  untouchedOther.show(false);
+  await waitFor(() => hasPaneLabel(relayed) && hasPaneLabel(userOpened) && /^\d+$/.test(nameOf(untouchedOther)), 'all panes numbered before the reload');
   // VS Code relaunches terminals that never had input when an extension contributes environment variables
   // (terminal.integrated.environmentChangesRelaunch); panes in use are the ones that must keep their ids.
   [relayed, userOpened].forEach((terminal) => {
@@ -200,6 +222,14 @@ async function labelsStayLiveAfterReload(): Promise<void> {
   await waitFor(() => nameOf(terminal).startsWith(`${String(userOpenedId)} · After reload`), `live label after the reload, last seen "${nameOf(terminal)}"`);
 }
 
+async function everyTerminalIsListedAfterReload(): Promise<void> {
+  const { userOpenedId } = readReloadState();
+  await waitFor(() => paneWithId(userOpenedId) !== undefined, 'the user-opened pane');
+  const caller = paneWithId(userOpenedId);
+  assert.ok(caller);
+  await listUntilEveryTerminalIsNumbered(caller, 'after-reload');
+}
+
 async function newPaneAfterReloadGetsNewId(): Promise<void> {
   const { relayId, userOpenedId } = readReloadState();
   const api = await vshellApi();
@@ -211,10 +241,12 @@ async function newPaneAfterReloadGetsNewId(): Promise<void> {
 export const afterReloadScenarios: Readonly<Record<string, Scenario>> = {
   panesKeepTheirIdsAfterReload,
   labelsStayLiveAfterReload,
+  everyTerminalIsListedAfterReload,
   newPaneAfterReloadGetsNewId,
 };
 
 export const scenarios: Readonly<Record<string, Scenario>> = {
+  terminalOpenedBeforeActivationGetsAnId,
   defaultProfileKeepsOtherProfiles,
   userOpenedTerminalIsRelayed,
   extensionActivates,

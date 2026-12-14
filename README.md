@@ -15,7 +15,7 @@ Linux only for now.
 
 ## Use vsc-shell for new terminals
 
-Run **vsc-shell: Use as Default Terminal Profile** from the Command Palette and confirm. It adds a `vsc-shell` profile to `terminal.integrated.profiles.linux` in your user settings, keeps your other profiles, and makes it the default. New terminals then start your usual shell through the vsc-shell relay and keep their pane id across window reloads.
+Run **vsc-shell: Use as Default Terminal Profile** from the Command Palette and confirm. It adds a `vsc-shell` profile to `terminal.integrated.profiles.linux` in your user settings, keeps your other profiles, and makes it the default. New terminals then start your usual shell through the vsc-shell relay and keep their pane id across window reloads. When the extension or VS Code moves to another path, the extension updates that profile on its next start.
 
 ## CLI
 
