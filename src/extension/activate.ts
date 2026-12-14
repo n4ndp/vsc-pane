@@ -39,9 +39,14 @@ function handleLine(panes: PaneRegistry): (line: string, reply: (text: string) =
       reply(encodeResult({ paneId: panes.attachHost(request.hostPid) }));
       return;
     }
-    void listPanes(panes).then((list) => {
-      reply(encodeResult({ panes: list }));
-    });
+    listPanes(panes).then(
+      (list) => {
+        reply(encodeResult({ panes: list }));
+      },
+      (error: unknown) => {
+        reply(encodeError({ code: 'internal_error', message: `cannot list panes: ${String(error)}` }));
+      },
+    );
   };
 }
 

@@ -22,17 +22,23 @@ function printReply(line: string): void {
 function request(socketPath: string, method: string): void {
   const socket = createConnection(socketPath);
   let buffered = '';
+  let answered = false;
   socket.setEncoding('utf8');
   socket.on('connect', () => socket.write(`${JSON.stringify({ method })}\n`));
   socket.on('data', (data: string) => {
     buffered += data;
     const end = buffered.indexOf('\n');
     if (end === -1) return;
+    answered = true;
     printReply(buffered.slice(0, end));
     socket.end();
   });
   socket.on('error', (error) => {
+    answered = true;
     fail('not_connected', `cannot reach the vsc-shell extension at ${socketPath}: ${error.message}`, failureExitCode);
+  });
+  socket.on('close', () => {
+    if (!answered) fail('not_connected', 'the vsc-shell extension closed the connection before replying', failureExitCode);
   });
 }
 
