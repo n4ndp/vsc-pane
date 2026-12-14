@@ -12,6 +12,7 @@ export default tseslint.config(
       complexity: ['error', 8],
       'max-depth': ['error', 2],
       'max-params': ['error', 3],
+      '@typescript-eslint/no-floating-promises': ['error', { allowForKnownSafeCalls: [{ from: 'package', package: 'node:test', name: ['describe', 'it'] }] }],
     },
   },
 );
