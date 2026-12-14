@@ -54,7 +54,7 @@ function handleLine(panes: PaneRegistry): (line: string, reply: (text: string) =
       return;
     }
     if (request.method === 'host.attach') {
-      reply(encodeResult({ paneId: panes.attachHost(request.hostPid) }));
+      reply(encodeResult({ paneId: panes.attachHost(request.hostPid, request.shellPid) }));
       return;
     }
     listPanes(panes).then(

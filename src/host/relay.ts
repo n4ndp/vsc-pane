@@ -1,8 +1,8 @@
-import { readlinkSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { spawn, type IPty } from 'node-pty';
 import { paneLabel, programOf } from '../domain/label';
 import { filterTitles } from '../domain/title-filter';
+import { workingDirectory } from '../platform/processes';
 
 const reconnectDelayMs = 1000;
 const labelDelayMs = 100;
@@ -15,19 +15,11 @@ interface RelayState {
   labelTimer: NodeJS.Timeout | undefined;
 }
 
-function shellCwd(shell: IPty): string {
-  try {
-    return readlinkSync(`/proc/${String(shell.pid)}/cwd`);
-  } catch {
-    return '';
-  }
-}
-
 // VS Code shows the relay's process title as the tab label and keeps only its first word, so spaces become no-break spaces.
 function publishLabel(shell: IPty, state: RelayState, home: string): void {
   state.labelTimer = undefined;
   if (state.paneId === undefined) return;
-  const label = paneLabel({ id: state.paneId, title: state.title, program: programOf(shell.process), cwd: shellCwd(shell), home });
+  const label = paneLabel({ id: state.paneId, title: state.title, program: programOf(shell.process), cwd: workingDirectory(shell.pid) ?? '', home });
   process.title = label.replaceAll(' ', '\u00a0');
 }
 
@@ -47,11 +39,11 @@ function readPaneId(line: string): number | undefined {
 }
 
 // The extension may be reloading; the terminal keeps working and the relay attaches again when it is back.
-function attachToExtension(socketPath: string, onPaneId: (paneId: number) => void): void {
+function attachToExtension(socketPath: string, shellPid: number, onPaneId: (paneId: number) => void): void {
   const socket = createConnection(socketPath);
   let buffered = '';
   socket.setEncoding('utf8');
-  socket.on('connect', () => socket.write(`${JSON.stringify({ method: 'host.attach', hostPid: process.pid })}\n`));
+  socket.on('connect', () => socket.write(`${JSON.stringify({ method: 'host.attach', hostPid: process.pid, shellPid })}\n`));
   socket.on('data', (data: string) => {
     const lines = (buffered + data).split('\n');
     buffered = lines.pop() ?? '';
@@ -61,7 +53,7 @@ function attachToExtension(socketPath: string, onPaneId: (paneId: number) => voi
   });
   socket.on('error', () => undefined);
   socket.on('close', () => setTimeout(() => {
-    attachToExtension(socketPath, onPaneId);
+    attachToExtension(socketPath, shellPid, onPaneId);
   }, reconnectDelayMs));
 }
 
@@ -108,7 +100,7 @@ function main(env: NodeJS.ProcessEnv): void {
   }
   const socketPath = env['VSHELL_SOCKET'];
   if (socketPath === undefined) return;
-  attachToExtension(socketPath, (paneId) => {
+  attachToExtension(socketPath, shell.pid, (paneId) => {
     state.paneId = paneId;
     publishLabel(shell, state, home);
   });

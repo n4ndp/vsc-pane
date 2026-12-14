@@ -5,11 +5,12 @@ import type { PaneIdentity } from '../domain/pane-list';
 const paneIdsKey = 'vsc-shell.paneIds';
 
 export interface PaneRegistry {
-  attachHost(hostPid: number): number;
+  attachHost(hostPid: number, shellPid: number | undefined): number;
   attachOtherProcess(processId: number): number;
   waitForHost(processId: number, timeoutMs: number): Promise<boolean>;
   releaseProcess(processId: number): void;
   identityOf(processId: number): PaneIdentity | undefined;
+  shellOf(processId: number): number;
 }
 
 const hostKey = (hostPid: number): string => `host:${String(hostPid)}`;
@@ -20,7 +21,7 @@ const processIdOfKey = (key: string): number => Number(key.slice(key.indexOf(':'
 // that ended while no close event could fire (a quit or a crash) are dropped so a reused pid cannot inherit them.
 export function createPaneRegistry(memento: vscode.Memento, isAlive: (processId: number) => boolean): PaneRegistry {
   let state = retainPaneIds(memento.get<PaneIdState>(paneIdsKey) ?? emptyPaneIds, (key) => isAlive(processIdOfKey(key)));
-  const attachedHosts = new Set<number>();
+  const attachedHosts = new Map<number, number | undefined>();
   const hostWaiters = new Map<number, () => void>();
   const save = (next: PaneIdState): void => {
     state = next;
@@ -32,8 +33,8 @@ export function createPaneRegistry(memento: vscode.Memento, isAlive: (processId:
     return assignment.id;
   };
   return {
-    attachHost(hostPid) {
-      attachedHosts.add(hostPid);
+    attachHost(hostPid, shellPid) {
+      attachedHosts.set(hostPid, shellPid);
       hostWaiters.get(hostPid)?.();
       return assign(hostKey(hostPid));
     },
@@ -58,6 +59,8 @@ export function createPaneRegistry(memento: vscode.Memento, isAlive: (processId:
       const otherId = state.assigned[otherKey(processId)];
       return otherId === undefined ? undefined : { id: otherId, captured: false };
     },
+    // A relay's working directory is its inner shell's; any other terminal process is the shell itself.
+    shellOf: (processId) => attachedHosts.get(processId) ?? processId,
     releaseProcess(processId) {
       attachedHosts.delete(processId);
       save(releasePaneId(releasePaneId(state, hostKey(processId)), otherKey(processId)));
