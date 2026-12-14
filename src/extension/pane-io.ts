@@ -22,16 +22,14 @@ export function createPaneIo({ panes, screens, reattachMs }: PaneIoOptions): Pan
   // After a window reload a relay keeps its id but attaches again only on its next retry, so its screen may be on the way.
   async function screenOf(processId: number): Promise<Screen | undefined> {
     if (screens.screenOf(processId) === undefined && panes.identityOf(processId)?.captured === true) await panes.waitForHost(processId, reattachMs);
-    const screen = screens.screenOf(processId);
-    await screen?.settled();
-    return screen;
+    return screens.screenOf(processId);
   }
 
   async function read(request: ReadRequest): Promise<{ id: number; text: string }> {
     const target = await resolvePane(panes, request);
     const screen = await screenOf(target.processId);
     if (screen === undefined) throw new ProtocolFailure({ code: 'uncaptured', message: `pane ${String(target.id)} has no captured screen; only panes started with the vsc-shell profile have one` });
-    const lines = request.source === 'visible' ? screen.visibleLines() : screen.recentLines(request.lines);
+    const lines = await screen.whenParsed(() => (request.source === 'visible' ? screen.visibleLines() : screen.recentLines(request.lines)));
     return { id: target.id, text: lines.join('\n') };
   }
 
@@ -45,7 +43,8 @@ export function createPaneIo({ panes, screens, reattachMs }: PaneIoOptions): Pan
   async function sendKeys(request: SendKeysRequest): Promise<{ id: number }> {
     const target = await resolvePane(panes, request);
     const screen = await screenOf(target.processId);
-    target.terminal.sendText(encodeKeys(request.keys, { applicationCursorKeys: screen?.applicationCursorKeys() ?? false }), false);
+    const applicationCursorKeys = (await screen?.whenParsed(() => screen.applicationCursorKeys())) ?? false;
+    target.terminal.sendText(encodeKeys(request.keys, { applicationCursorKeys }), false);
     return { id: target.id };
   }
 

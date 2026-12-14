@@ -13,7 +13,7 @@ export interface ScreenState extends ScreenSize {
 export interface Screen {
   write(data: string): void;
   resize(size: ScreenSize): void;
-  settled(): Promise<void>;
+  whenParsed<Value>(read: () => Value): Promise<Value>;
   size(): ScreenSize;
   recentLines(count: number): string[];
   visibleLines(): string[];
@@ -65,10 +65,13 @@ export function createScreen({ columns, rows, snapshot }: ScreenState): Screen {
     resize: (size) => {
       terminal.resize(size.columns, size.rows);
     },
-    // Parsing is asynchronous; an empty write completes once everything written before it is on the screen.
-    settled: () =>
+    // Parsing is asynchronous: the callback of an empty write runs once everything written before it is on the
+    // screen and before anything written after it, so the read sees exactly that point.
+    whenParsed: (read) =>
       new Promise((resolve) => {
-        terminal.write('', resolve);
+        terminal.write('', () => {
+          resolve(read());
+        });
       }),
     size: () => ({ columns: terminal.cols, rows: terminal.rows }),
     recentLines: (count) => withoutTrailingBlankLines(logicalLines(buffer(), 0, buffer().length)).slice(-count),

@@ -6,9 +6,7 @@ import { createScreenRegistry } from '../../src/extension/screens';
 const size = { columns: 20, rows: 5 };
 
 async function linesOf(registry: ReturnType<typeof createScreenRegistry>, hostPid: number): Promise<string[] | undefined> {
-  const screen = registry.screenOf(hostPid);
-  await screen?.settled();
-  return screen?.recentLines(10);
+  return registry.screenOf(hostPid)?.whenParsed(() => registry.screenOf(hostPid)?.recentLines(10) ?? []);
 }
 
 describe('screen registry', () => {
