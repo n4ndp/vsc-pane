@@ -7,6 +7,7 @@ export interface ScreenRegistry {
   resize(owner: object, size: ScreenSize): void;
   release(owner: object): void;
   screenOf(hostPid: number): Screen | undefined;
+  capturedHosts(): number[];
   forget(hostPid: number): void;
 }
 
@@ -46,6 +47,7 @@ export function createScreenRegistry(): ScreenRegistry {
     },
     release,
     screenOf: (hostPid) => entries.get(hostPid)?.screen,
+    capturedHosts: () => [...entries].flatMap(([hostPid, entry]) => (entry.screen === undefined ? [] : [hostPid])),
     forget(hostPid) {
       entries.get(hostPid)?.screen?.dispose();
       entries.delete(hostPid);

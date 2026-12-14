@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 import { isKnownKey, unknownKeyMessage } from '../domain/keys';
-import { directions, isDirection, type Direction, type ReadSource } from '../domain/protocol';
+import { directions, isDirection, isWaitState, maxTimeoutMs, waitStates, type Direction, type ReadSource, type WaitCondition, type WaitState } from '../domain/protocol';
 
 export type CliRequest =
   | { readonly method: 'pane.list' }
@@ -8,7 +8,9 @@ export type CliRequest =
   | { readonly method: 'pane.send-text'; readonly pane: number | undefined; readonly text: string }
   | { readonly method: 'pane.send-keys'; readonly pane: number | undefined; readonly keys: readonly string[] }
   | { readonly method: 'pane.split'; readonly direction: Direction; readonly pane: number | undefined; readonly command: string | undefined }
-  | { readonly method: 'pane.new'; readonly pane: number | undefined; readonly command: string | undefined };
+  | { readonly method: 'pane.new'; readonly pane: number | undefined; readonly command: string | undefined }
+  | { readonly method: 'pane.state'; readonly pane: number | undefined }
+  | ({ readonly method: 'pane.wait'; readonly pane: number | undefined } & WaitCondition);
 
 export type CliCommand = CliRequest | { readonly help: true } | { readonly error: { readonly code: 'usage'; readonly message: string } };
 
@@ -27,6 +29,10 @@ Usage:
         [--pane <id>]                      --text - reads the text from standard input
   vshell pane send-keys --keys "<key> ..." Press keys in a pane, in order
         [--pane <id>]
+  vshell pane state [--pane <id>]          Print the agent running in a pane and its state as JSON
+  vshell pane wait [--pane <id>]           Wait until the agent of a pane is in one of some states
+        [--until <states>]                 <states> is a comma list of idle, working and blocked
+        [--timeout <ms>]                   (idle,blocked by default)
   vshell --help                            Show this help
 
 Options:
@@ -35,12 +41,18 @@ Options:
 
 split and new print the new pane's id as JSON, start in the directory of the pane they
 open next to, and leave the focus on the pane running vshell. A pane in the panel cannot
-be split. read joins the rows of a wrapped line and answers with code "uncaptured" for
-panes not started with the vsc-shell profile. send-text and send-keys print the pane's id.
+be split. read joins the rows of a wrapped line. read, state and wait answer with code
+"uncaptured" for panes not started with the vsc-shell profile. send-text and send-keys
+print the pane's id.
 Keys: enter, esc, tab, shift+tab, space, backspace, delete, pageup, pagedown, up, down,
 left, right, home, end, ctrl+<letter>, alt+<key>; arrows, home and end follow the
 application cursor mode of the pane. Panes are numbered (1, 2, ...); numbers are not
 reused while the window lives.
+state and wait recognize the agents claude and agy. The state is idle (waiting for a
+prompt), working, blocked (a dialog needs an answer) or unknown (no agent, an agent
+starting, or a screen no rule reads). wait prints the state it reached; it fails with
+code "agent_exited" when the agent exits, "pane_closed" when the pane closes and
+"timeout" after --timeout milliseconds.
 Run vshell inside a terminal of a VS Code window where the vsc-shell extension is active.
 `;
 
@@ -52,9 +64,12 @@ interface OptionValues {
   readonly source?: string;
   readonly text?: string;
   readonly keys?: string;
+  readonly until?: string;
+  readonly timeout?: string;
 }
 
 const defaultReadLines = 80;
+const defaultWaitStates: readonly WaitState[] = ['idle', 'blocked'];
 // As for other command-line tools, a dash in place of the text means standard input.
 export const standardInputText = '-';
 
@@ -102,6 +117,13 @@ function readSendKeys({ pane, keys }: OptionValues): CliCommand {
   return { method: 'pane.send-keys', pane: paneId(pane), keys: names };
 }
 
+function waitConditionOf({ until, timeout }: OptionValues): WaitCondition {
+  const states = until?.split(',').map((state) => state.trim()) ?? defaultWaitStates;
+  if (!states.every(isWaitState)) throw new UsageError(`--until takes a comma list of ${waitStates.join(', ')}`);
+  if (timeout !== undefined && (!isCount(timeout) || Number(timeout) > maxTimeoutMs)) throw new UsageError(`--timeout takes milliseconds between 1 and ${String(maxTimeoutMs)}`);
+  return { until: states, timeoutMs: timeout === undefined ? undefined : Number(timeout) };
+}
+
 function readSplit(values: OptionValues): CliCommand {
   const direction = values.direction;
   if (!isDirection(direction)) return usage(`"pane split" needs --direction ${directions.join('|')}`);
@@ -115,6 +137,8 @@ const commands: Readonly<Record<string, { readonly options: Readonly<Record<stri
   'pane read': { options: { pane: text, lines: text, source: text }, read: (values) => ({ method: 'pane.read', pane: paneId(values.pane), ...readSourceOf(values) }) },
   'pane send-text': { options: { pane: text, text }, read: readSendText },
   'pane send-keys': { options: { pane: text, keys: text }, read: readSendKeys },
+  'pane state': { options: { pane: text }, read: (values) => ({ method: 'pane.state', pane: paneId(values.pane) }) },
+  'pane wait': { options: { pane: text, until: text, timeout: text }, read: (values) => ({ method: 'pane.wait', pane: paneId(values.pane), ...waitConditionOf(values) }) },
 };
 
 // Unknown options and stray words are reported together, in the same words for every command.

@@ -107,6 +107,25 @@ describe('parseRequest', () => {
     assert.deepEqual(parseRequest('{"method":"pane.send-keys","ancestorPids":[7],"keys":["up","f13"]}'), { error: { code: 'bad_request', message: `unknown key "f13"; known keys: ${keyNames.join(', ')}` } });
   });
 
+  it('accepts state and wait requests for a pane', () => {
+    assert.deepEqual(parseRequest('{"method":"pane.state","ancestorPids":[7],"pane":2}'), { method: 'pane.state', ancestorPids: [7], pane: 2 });
+    assert.deepEqual(parseRequest('{"method":"pane.wait","ancestorPids":[7],"until":["idle","blocked"],"timeoutMs":500}'), {
+      method: 'pane.wait',
+      ancestorPids: [7],
+      pane: undefined,
+      until: ['idle', 'blocked'],
+      timeoutMs: 500,
+    });
+  });
+
+  it('rejects a wait without known states or with a timeout setTimeout cannot keep', () => {
+    const untilError = { error: { code: 'bad_request', message: 'until must be a non-empty list of idle, working, blocked' } };
+    assert.deepEqual(parseRequest('{"method":"pane.wait","ancestorPids":[7],"until":[]}'), untilError);
+    assert.deepEqual(parseRequest('{"method":"pane.wait","ancestorPids":[7],"until":["unknown"]}'), untilError);
+    assert.deepEqual(parseRequest('{"method":"pane.wait","ancestorPids":[7],"until":["idle"],"timeoutMs":2147483648}'), { error: { code: 'bad_request', message: 'timeoutMs must be at most 2147483647' } });
+    assert.deepEqual(parseRequest('{"method":"pane.wait","ancestorPids":[7],"until":["idle"],"timeoutMs":0}'), { error: { code: 'bad_request', message: 'timeoutMs must be a positive integer' } });
+  });
+
   it('accepts a pane list request', () => {
     assert.deepEqual(parseRequest('{"method":"pane.list"}'), { method: 'pane.list' });
   });

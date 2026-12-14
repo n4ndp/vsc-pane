@@ -99,6 +99,26 @@ describe('parseCommand', () => {
     assert.deepEqual(parseCommand(['pane', 'send-keys', '--keys', 'up f13']), { error: { code: 'usage', message: `unknown key "f13"; known keys: ${keyNames.join(', ')}` } });
   });
 
+  it('reads "pane state" of the caller or of a pane', () => {
+    assert.deepEqual(parseCommand(['pane', 'state']), { method: 'pane.state', pane: undefined });
+    assert.deepEqual(parseCommand(['pane', 'state', '--pane', '3']), { method: 'pane.state', pane: 3 });
+  });
+
+  it('reads "pane wait" until idle or blocked by default, without a timeout', () => {
+    assert.deepEqual(parseCommand(['pane', 'wait']), { method: 'pane.wait', pane: undefined, until: ['idle', 'blocked'], timeoutMs: undefined });
+    assert.deepEqual(parseCommand(['pane', 'wait', '--pane', '2', '--until', 'working, blocked', '--timeout', '1500']), { method: 'pane.wait', pane: 2, until: ['working', 'blocked'], timeoutMs: 1500 });
+  });
+
+  it('rejects "pane wait" states and timeouts it cannot use', () => {
+    const untilError = { error: { code: 'usage', message: '--until takes a comma list of idle, working, blocked' } };
+    assert.deepEqual(parseCommand(['pane', 'wait', '--until', 'unknown']), untilError);
+    assert.deepEqual(parseCommand(['pane', 'wait', '--until', 'idle,']), untilError);
+    const timeoutError = { error: { code: 'usage', message: '--timeout takes milliseconds between 1 and 2147483647' } };
+    assert.deepEqual(parseCommand(['pane', 'wait', '--timeout', '0']), timeoutError);
+    assert.deepEqual(parseCommand(['pane', 'wait', '--timeout', '2147483648']), timeoutError);
+    assert.deepEqual(parseCommand(['pane', 'wait', '--timeout', '1.5']), timeoutError);
+  });
+
   it('rejects line counts that are not whole numbers', () => {
     assert.deepEqual(parseCommand(['pane', 'read', '--lines', '1e2']), { error: { code: 'usage', message: '--lines takes a number of lines such as 20' } });
     const negative = parseCommand(['pane', 'read', '--lines', '-3']);
