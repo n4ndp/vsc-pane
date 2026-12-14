@@ -37,33 +37,57 @@ async function focusGroupHolding(label: string): Promise<void> {
   }
 }
 
-async function focusEditorTerminal(terminal: vscode.Terminal, timeoutMs: number): Promise<void> {
-  let focusedSince: number | undefined;
-  const settled = (): boolean => {
-    focusedSince = activeTerminalTabLabel() === terminal.name ? (focusedSince ?? Date.now()) : undefined;
-    return focusedSince !== undefined && Date.now() - focusedSince >= focusSettleMs;
-  };
-  const refocus = async (): Promise<void> => {
-    if (activeTerminalTabLabel() === terminal.name) return;
-    await focusGroupHolding(terminal.name);
-    terminal.show(false);
-  };
-  await waitUntil({ condition: settled, description: `focus on "${terminal.name}"`, timeoutMs, refresh: refocus });
+interface FocusHold {
+  readonly isFocused: () => boolean;
+  readonly refocus: () => Promise<void>;
+  readonly description: string;
 }
 
-async function focusPanelTerminal(terminal: vscode.Terminal, timeoutMs: number): Promise<void> {
-  terminal.show(false);
-  await waitUntil({ condition: () => vscode.window.activeTerminal === terminal, description: `focus on "${terminal.name}"`, timeoutMs, refresh: () => Promise.resolve() });
+async function holdFocus({ isFocused, refocus, description }: FocusHold, timeoutMs: number): Promise<void> {
+  let focusedSince: number | undefined;
+  const settled = (): boolean => {
+    focusedSince = isFocused() ? (focusedSince ?? Date.now()) : undefined;
+    return focusedSince !== undefined && Date.now() - focusedSince >= focusSettleMs;
+  };
+  const refocusUnlessFocused = async (): Promise<void> => {
+    if (!isFocused()) await refocus();
+  };
+  await waitUntil({ condition: settled, description, timeoutMs, refresh: refocusUnlessFocused });
+}
+
+function editorFocus(terminal: vscode.Terminal): FocusHold {
+  return {
+    isFocused: () => activeTerminalTabLabel() === terminal.name && vscode.window.activeTerminal === terminal,
+    refocus: async () => {
+      await focusGroupHolding(terminal.name);
+      terminal.show(false);
+    },
+    description: `focus on "${terminal.name}"`,
+  };
+}
+
+function panelFocus(terminal: vscode.Terminal): FocusHold {
+  return {
+    isFocused: () => vscode.window.activeTerminal === terminal,
+    refocus: () => {
+      terminal.show(false);
+      return Promise.resolve();
+    },
+    description: `focus on "${terminal.name}"`,
+  };
 }
 
 // A terminal whose tab label is shared cannot be told apart from the other tab, so it is only shown.
 export async function focusTerminal(terminal: vscode.Terminal, timeoutMs: number): Promise<void> {
   const location = terminalLocation(terminal).location;
-  if (location === 'editor') return focusEditorTerminal(terminal, timeoutMs);
-  if (location === 'panel') return focusPanelTerminal(terminal, timeoutMs);
+  if (location === 'editor') return holdFocus(editorFocus(terminal), timeoutMs);
+  if (location === 'panel') return holdFocus(panelFocus(terminal), timeoutMs);
   terminal.show(false);
 }
 
-export async function closeEmptyActiveGroup(): Promise<void> {
-  if (vscode.window.tabGroups.activeTabGroup.tabs.length === 0) await vscode.commands.executeCommand('workbench.action.closeActiveEditorGroup');
+// A group that autoLockGroups locked stays open when its last tab closes, so it is closed explicitly once empty.
+export async function closeGroupWhenEmpty(group: vscode.TabGroup, timeoutMs: number): Promise<void> {
+  const isOpen = (): boolean => vscode.window.tabGroups.all.includes(group);
+  await waitUntil({ condition: () => !isOpen() || group.tabs.length === 0, description: 'the failed pane to leave its group', timeoutMs, refresh: () => Promise.resolve() });
+  if (isOpen()) await vscode.window.tabGroups.close(group);
 }

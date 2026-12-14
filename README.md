@@ -93,4 +93,4 @@ npm run test:integration  # the relay in a real PTY
 npm run test:e2e          # both shell profiles; or: npm run test:e2e -- user | clean
 ```
 
-End-to-end tests open real VS Code windows (`/usr/share/code/code`, or `VSHELL_E2E_CODE`) with a scratch user-data directory: the `user` profile uses your settings, keybindings, extensions and `.bashrc`; the `clean` profile uses a home with a stock `.bashrc`. Set `VSHELL_E2E_KEEP=1` to keep the scratch directory.
+End-to-end tests open real VS Code windows (`/usr/share/code/code`, or `VSHELL_E2E_CODE`) with a scratch user-data directory: the `user` profile uses your settings, keybindings, extensions and `.bashrc`; the `clean` profile uses a home with a stock `.bashrc`. Set `VSHELL_E2E_KEEP=1` to keep the scratch directory, and `VSHELL_E2E_ONLY=<scenario>[,<scenario>]` to run only those scenarios without the window reload.

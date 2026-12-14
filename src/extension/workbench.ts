@@ -2,10 +2,10 @@ import * as vscode from 'vscode';
 import { paneIdOfLabel } from '../domain/label';
 import { ProtocolFailure, type Direction, type NewTabRequest, type PaneTarget, type SplitRequest } from '../domain/protocol';
 import { createSerialQueue } from '../domain/serial-queue';
-import { waitUntil } from '../domain/wait';
+import { settleWithin, waitUntil } from '../domain/wait';
 import { workingDirectory } from '../platform/processes';
 import type { PaneRegistry } from './panes';
-import { closeEmptyActiveGroup, focusTerminal, processTerminals, terminalLocation } from './terminals';
+import { closeGroupWhenEmpty, focusTerminal, processTerminals, terminalLocation } from './terminals';
 
 export interface Workbench {
   split(request: SplitRequest): Promise<{ id: number }>;
@@ -62,7 +62,7 @@ export function createWorkbench({ panes, relayOptions, timeoutMs }: WorkbenchOpt
 
   // The new pane is ready once its relay has attached and its tab shows the pane id, so it can be found by label.
   async function waitForPane(terminal: vscode.Terminal, inPanel: boolean): Promise<number> {
-    const processId = await terminal.processId;
+    const processId = await settleWithin(terminal.processId, 'the new terminal to start its process', timeoutMs);
     if (processId === undefined) throw failure('internal_error', 'the new terminal did not start a process');
     const attachedId = (): number | undefined => {
       const identity = panes.identityOf(processId);
@@ -88,6 +88,11 @@ export function createWorkbench({ panes, relayOptions, timeoutMs }: WorkbenchOpt
     return id;
   }
 
+  // The request already failed, so a caller that cannot take focus back does not replace that error.
+  async function focusAfterFailure(caller: vscode.Terminal): Promise<void> {
+    await focusTerminal(caller, timeoutMs).catch(() => undefined);
+  }
+
   async function split(request: SplitRequest): Promise<{ id: number }> {
     const target = await resolveTarget(request);
     const location = terminalLocation(target.anchor).location;
@@ -95,8 +100,10 @@ export function createWorkbench({ panes, relayOptions, timeoutMs }: WorkbenchOpt
     if (location === 'unknown') throw sharedLabelFailure(target);
     await focusTerminal(target.anchor, timeoutMs);
     await vscode.commands.executeCommand(newGroupCommands[request.direction]);
+    const newGroup = vscode.window.tabGroups.activeTabGroup;
     const id = await openPane({ location: { viewColumn: vscode.ViewColumn.Active, preserveFocus: true }, target, command: request.command }).catch(async (error: unknown) => {
-      await closeEmptyActiveGroup();
+      await closeGroupWhenEmpty(newGroup, timeoutMs).catch(() => undefined);
+      await focusAfterFailure(target.caller);
       throw error;
     });
     await focusTerminal(target.caller, timeoutMs);
@@ -108,7 +115,12 @@ export function createWorkbench({ panes, relayOptions, timeoutMs }: WorkbenchOpt
     const place = terminalLocation(target.anchor);
     if (place.location === 'unknown') throw sharedLabelFailure(target);
     const location = place.location === 'editor' ? { viewColumn: place.column, preserveFocus: true } : vscode.TerminalLocation.Panel;
-    const id = await openPane({ location, target, command: request.command });
+    // As for split: a terminal that takes focus while the keyboard is in the panel leaves the panel unable to take it back.
+    if (place.location === 'editor') await focusTerminal(target.anchor, timeoutMs);
+    const id = await openPane({ location, target, command: request.command }).catch(async (error: unknown) => {
+      await focusAfterFailure(target.caller);
+      throw error;
+    });
     await focusTerminal(target.caller, timeoutMs);
     return { id };
   }
