@@ -6,3 +6,7 @@ odd/
 
 # Third-party source kept locally for reference only
 .reference/
+
+# Build output and dependencies
+out/
+node_modules/
