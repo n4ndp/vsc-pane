@@ -28,7 +28,7 @@ function publishLabel(shell: IPty, state: RelayState, home: string): void {
   state.labelTimer = undefined;
   if (state.paneId === undefined) return;
   const label = paneLabel({ id: state.paneId, title: state.title, program: programOf(shell.process), cwd: shellCwd(shell), home });
-  process.title = label.replaceAll(' ', ' ');
+  process.title = label.replaceAll(' ', '\u00a0');
 }
 
 function scheduleLabel(shell: IPty, state: RelayState, home: string): void {

@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
 import { closeAllTerminals, nameOf, openTerminal, pause, scratchFile, vshellApi, waitFor } from './support';
@@ -80,7 +80,94 @@ async function userOpenedTerminalIsRelayed(): Promise<void> {
   });
 }
 
-export const scenarios: Readonly<Record<string, () => Promise<void>>> = {
+export type Scenario = () => Promise<void>;
+
+const paneIdOf = (terminal: vscode.Terminal): number => Number(/^(\d+)( · |$)/.exec(nameOf(terminal))?.[1] ?? Number.NaN);
+const hasPaneLabel = (terminal: vscode.Terminal): boolean => /^\d+ · /.test(nameOf(terminal));
+
+async function openFromDefaultProfile(): Promise<vscode.Terminal> {
+  const opened = new Promise<vscode.Terminal>((resolve) => {
+    const subscription = vscode.window.onDidOpenTerminal((terminal) => {
+      subscription.dispose();
+      resolve(terminal);
+    });
+  });
+  await vscode.commands.executeCommand('workbench.action.createTerminalEditor');
+  return opened;
+}
+
+async function otherProfileTerminalGetsOnlyItsId(): Promise<void> {
+  await closeAllTerminals();
+  const terminal = await openTerminal({ shellPath: '/bin/sh', location: editor });
+  terminal.show(false);
+  await waitFor(() => /^\d+$/.test(nameOf(terminal)), `a bare pane id as name, last seen "${nameOf(terminal)}"`);
+}
+
+interface ReloadState {
+  readonly relayId: number;
+  readonly userOpenedId: number;
+  readonly processIds: readonly (number | undefined)[];
+}
+
+const reloadStatePath = (): string => scratchFile('reload-state.json');
+const inputSettleMs = 1000;
+
+async function prepareReload(): Promise<void> {
+  await closeAllTerminals();
+  const api = await vshellApi();
+  const relayed = await openTerminal({ ...api.relayTerminalOptions(), location: editor });
+  const userOpened = await openFromDefaultProfile();
+  await waitFor(() => hasPaneLabel(relayed) && hasPaneLabel(userOpened), 'both panes labelled before the reload');
+  // VS Code relaunches terminals that never had input when an extension contributes environment variables
+  // (terminal.integrated.environmentChangesRelaunch); panes in use are the ones that must keep their ids.
+  [relayed, userOpened].forEach((terminal) => {
+    terminal.sendText('true');
+  });
+  await pause(inputSettleMs);
+  const state: ReloadState = { relayId: paneIdOf(relayed), userOpenedId: paneIdOf(userOpened), processIds: [await relayed.processId, await userOpened.processId] };
+  writeFileSync(reloadStatePath(), JSON.stringify(state));
+}
+
+// The reload cancels its own command as it tears the extension host down, so nothing waits for it.
+export function reloadWindow(): void {
+  vscode.commands.executeCommand('workbench.action.reloadWindow').then(undefined, () => undefined);
+}
+
+const readReloadState = (): ReloadState => JSON.parse(readFileSync(reloadStatePath(), 'utf8')) as ReloadState;
+const paneWithId = (id: number): vscode.Terminal | undefined => vscode.window.terminals.find((terminal) => paneIdOf(terminal) === id);
+
+async function panesKeepTheirIdsAfterReload(): Promise<void> {
+  const { relayId, userOpenedId, processIds } = readReloadState();
+  await waitFor(() => paneWithId(relayId) !== undefined && paneWithId(userOpenedId) !== undefined, 'both panes after the reload').catch(async (error: unknown) => {
+    const seen = await Promise.all(vscode.window.terminals.map(async (terminal) => `${nameOf(terminal)} pid ${String(await terminal.processId)}`));
+    throw new Error(`${String(error)}; expected ids ${String(relayId)}, ${String(userOpenedId)} with pids ${JSON.stringify(processIds)}, seen ${JSON.stringify(seen)}`);
+  });
+}
+
+async function labelsStayLiveAfterReload(): Promise<void> {
+  const { userOpenedId } = readReloadState();
+  await waitFor(() => paneWithId(userOpenedId) !== undefined, 'the user-opened pane');
+  const terminal = paneWithId(userOpenedId);
+  assert.ok(terminal);
+  terminal.sendText(String.raw`printf '\033]0;After reload\007'; sleep 3`);
+  await waitFor(() => nameOf(terminal).startsWith(`${String(userOpenedId)} · After reload`), `live label after the reload, last seen "${nameOf(terminal)}"`);
+}
+
+async function newPaneAfterReloadGetsNewId(): Promise<void> {
+  const { relayId, userOpenedId } = readReloadState();
+  const api = await vshellApi();
+  const terminal = await openTerminal({ ...api.relayTerminalOptions(), location: editor });
+  await waitFor(() => hasPaneLabel(terminal), 'label of the new pane');
+  assert.ok(paneIdOf(terminal) > Math.max(relayId, userOpenedId), `new id ${String(paneIdOf(terminal))} is above the ids before the reload`);
+}
+
+export const afterReloadScenarios: Readonly<Record<string, Scenario>> = {
+  panesKeepTheirIdsAfterReload,
+  labelsStayLiveAfterReload,
+  newPaneAfterReloadGetsNewId,
+};
+
+export const scenarios: Readonly<Record<string, Scenario>> = {
   defaultProfileKeepsOtherProfiles,
   userOpenedTerminalIsRelayed,
   extensionActivates,
@@ -88,4 +175,6 @@ export const scenarios: Readonly<Record<string, () => Promise<void>>> = {
   relayTerminalShowsPaneId,
   relayShellRunsCommandsWithSocket,
   programTitleReachesLabel,
+  otherProfileTerminalGetsOnlyItsId,
+  prepareReload,
 };

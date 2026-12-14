@@ -15,6 +15,7 @@ export interface VshellApi {
 }
 
 const socketPathKey = 'vsc-shell.socketPath';
+const hostAttachGraceMs = 2000;
 
 let server: Server | undefined;
 
@@ -41,10 +42,23 @@ function handleLine(panes: PaneRegistry): (line: string, reply: (text: string) =
   };
 }
 
+// A reload also closes every terminal for this extension host; those panes come back, so their ids stay taken.
 function releaseClosedPanes(panes: PaneRegistry): vscode.Disposable {
   return vscode.window.onDidCloseTerminal(async (terminal) => {
+    if (terminal.exitStatus?.reason === vscode.TerminalExitReason.Shutdown) return;
     const processId = await terminal.processId;
     if (processId !== undefined) panes.releaseProcess(processId);
+  });
+}
+
+// Terminals of other profiles have no relay to publish a label; they get their bare id while they still have focus.
+function labelOtherProfileTerminals(panes: PaneRegistry): vscode.Disposable {
+  return vscode.window.onDidOpenTerminal(async (terminal) => {
+    const processId = await terminal.processId;
+    if (processId === undefined || (await panes.waitForHost(processId, hostAttachGraceMs))) return;
+    const id = panes.attachOtherProcess(processId);
+    if (vscode.window.activeTerminal !== terminal) return;
+    await vscode.commands.executeCommand('workbench.action.terminal.renameWithArg', { name: String(id) });
   });
 }
 
@@ -58,6 +72,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vshell
   await refreshInstalledProfile(launch);
   context.subscriptions.push(
     releaseClosedPanes(panes),
+    labelOtherProfileTerminals(panes),
     vscode.commands.registerCommand('vsc-shell.useAsDefaultProfile', () => confirmDefaultProfile(launch)),
   );
   return {
