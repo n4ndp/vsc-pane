@@ -19,6 +19,8 @@ export interface WaitOptions {
 
 export interface AgentStates {
   read(hostPid: number, screen: Screen): PublishedState;
+  // Identifies the agent in the pane's foreground job now, without the misses the published state waits for.
+  probeAgent(hostPid: number): string | undefined;
   waitFor(hostPid: number, accepted: readonly AgentState[], options: WaitOptions): Promise<PublishedState>;
   forget(hostPid: number): void;
   dispose(): void;
@@ -147,6 +149,7 @@ export function createAgentStates({ screens, shellOf, manifests, naming }: Agent
 
   return {
     read,
+    probeAgent: (hostPid) => probe(hostPid).agent,
     waitFor,
     forget(hostPid) {
       entries.get(hostPid)?.waiters.forEach((waiter) => {

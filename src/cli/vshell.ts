@@ -50,11 +50,13 @@ async function readStandardInput(): Promise<string> {
   return typedText(text);
 }
 
+const commandName = (method: string): string => method.replace('.', ' ');
+
 async function withStandardInput(command: CliRequest): Promise<CliRequest | undefined> {
-  if (command.method !== 'pane.send-text' || command.text !== standardInputText) return command;
+  if ((command.method !== 'pane.send-text' && command.method !== 'pane.prompt') || command.text !== standardInputText) return command;
   const text = await readStandardInput();
   if (text !== '') return { ...command, text };
-  fail('usage', 'standard input held no text for "pane send-text --text -"', usageExitCode);
+  fail('usage', `standard input held no text for "${commandName(command.method)} --text -"`, usageExitCode);
   return undefined;
 }
 

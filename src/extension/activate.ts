@@ -80,7 +80,7 @@ interface RequestContext {
   readonly signal: AbortSignal;
 }
 
-type PaneRequest = Extract<Answerable, { readonly method: 'pane.read' | 'pane.send-text' | 'pane.send-keys' | 'pane.state' | 'pane.wait' }>;
+type PaneRequest = Extract<Answerable, { readonly method: 'pane.read' | 'pane.send-text' | 'pane.send-keys' | 'pane.state' | 'pane.wait' | 'pane.prompt' }>;
 
 // Requests about one pane's screen, input and agent; they leave the layout alone.
 function respondForPane(request: PaneRequest, { services, signal }: RequestContext): Promise<unknown> {
@@ -95,6 +95,8 @@ function respondForPane(request: PaneRequest, { services, signal }: RequestConte
       return services.paneAgents.state(request);
     case 'pane.wait':
       return services.paneAgents.wait(request, signal);
+    case 'pane.prompt':
+      return services.paneAgents.prompt(request, signal);
   }
 }
 

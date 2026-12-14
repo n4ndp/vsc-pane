@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
-import { encodeKeys, isKnownKey } from '../../src/domain/keys';
+import { encodeKeys, encodePaste, isKnownKey } from '../../src/domain/keys';
 
 const normal = { applicationCursorKeys: false };
 const application = { applicationCursorKeys: true };
@@ -42,5 +42,17 @@ describe('isKnownKey', () => {
   it('tells named keys from unknown words', () => {
     assert.deepEqual(['enter', 'ctrl+z', 'alt+.', 'alt+pageup'].map(isKnownKey), [true, true, true, true]);
     assert.deepEqual(['f13', 'ctrl+1', 'ctrl+', 'alt+', 'alt+nope', 'hello'].map(isKnownKey), [false, false, false, false, false, false]);
+  });
+});
+
+describe('encodePaste', () => {
+  it('wraps the text in paste markers when the program turned on bracketed paste', () => {
+    assert.equal(encodePaste('line one\nline two', true), '\u001b[200~line one\nline two\u001b[201~');
+    assert.equal(encodePaste('plain', false), 'plain');
+  });
+
+  it('removes end markers inside the text, including one formed by removing another', () => {
+    assert.equal(encodePaste('a\u001b[201~b', true), '\u001b[200~ab\u001b[201~');
+    assert.equal(encodePaste('\u001b[20\u001b[201~1~x', true), '\u001b[200~x\u001b[201~');
   });
 });
