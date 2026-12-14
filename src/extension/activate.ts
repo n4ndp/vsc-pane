@@ -3,10 +3,11 @@ import type { Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
+import { describePanes } from '../domain/pane-list';
 import { encodeError, encodeResult, parseRequest } from '../domain/protocol';
 import { listenOnLines } from './line-server';
 import { createPaneRegistry, type PaneRegistry } from './panes';
-import { confirmDefaultProfile, installDefaultProfile, refreshInstalledProfile, relayTerminalOptions, writeLauncher, type RelayLaunch } from './relay-launch';
+import { confirmDefaultProfile, installDefaultProfile, refreshInstalledProfile, relayTerminalOptions, writeCliLauncher, writeLauncher, type RelayLaunch } from './relay-launch';
 
 export interface VshellApi {
   readonly socketPath: string;
@@ -38,8 +39,23 @@ function handleLine(panes: PaneRegistry): (line: string, reply: (text: string) =
       reply(encodeResult({ paneId: panes.attachHost(request.hostPid) }));
       return;
     }
-    reply(encodeError({ code: 'internal_error', message: 'pane.list is not implemented yet' }));
+    void listPanes(panes).then((list) => {
+      reply(encodeResult({ panes: list }));
+    });
   };
+}
+
+function editorTabs(): { label: string; column: number }[] {
+  return vscode.window.tabGroups.all.flatMap((group) =>
+    group.tabs.filter((tab) => tab.input instanceof vscode.TabInputTerminal).map((tab) => ({ label: tab.label, column: group.viewColumn })),
+  );
+}
+
+async function listPanes(panes: PaneRegistry): Promise<ReturnType<typeof describePanes>> {
+  const terminals = await Promise.all(
+    vscode.window.terminals.map(async (terminal) => ({ name: terminal.name, processId: (await terminal.processId) ?? 0, active: vscode.window.activeTerminal === terminal })),
+  );
+  return describePanes({ terminals, editorTabs: editorTabs(), identityOf: (processId) => panes.identityOf(processId) });
 }
 
 // A reload also closes every terminal for this extension host; those panes come back, so their ids stay taken.
@@ -67,8 +83,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vshell
   const panes = createPaneRegistry(context.workspaceState);
   server = await listenOnLines(socketPath, handleLine(panes));
   context.environmentVariableCollection.replace('VSHELL_SOCKET', socketPath);
+  const storageDir = context.globalStorageUri.fsPath;
+  const cliBin = writeCliLauncher(storageDir, process.execPath, context.asAbsolutePath(join('out', 'src', 'cli', 'vshell.js')));
+  context.environmentVariableCollection.prepend('PATH', `${cliBin}:`);
   const relayEntry = context.asAbsolutePath(join('out', 'src', 'host', 'relay.js'));
-  const launch: RelayLaunch = { executable: process.execPath, launcher: writeLauncher(context.globalStorageUri.fsPath, relayEntry) };
+  const launch: RelayLaunch = { executable: process.execPath, launcher: writeLauncher(storageDir, relayEntry) };
   await refreshInstalledProfile(launch);
   context.subscriptions.push(
     releaseClosedPanes(panes),

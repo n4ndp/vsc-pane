@@ -82,6 +82,53 @@ async function userOpenedTerminalIsRelayed(): Promise<void> {
 
 export type Scenario = () => Promise<void>;
 
+interface ListedPane {
+  readonly id: number;
+  readonly label: string;
+  readonly location: string;
+  readonly column?: number;
+  readonly captured: boolean;
+  readonly focused: boolean;
+}
+
+async function runInTerminal(terminal: vscode.Terminal, command: string, outputName: string): Promise<{ stdout: string; stderr: string; status: string }> {
+  const stdout = scratchFile(`${outputName}.out`);
+  const stderr = scratchFile(`${outputName}.err`);
+  const status = scratchFile(`${outputName}.status`);
+  terminal.sendText(`${command} > '${stdout}' 2> '${stderr}'; echo $? > '${status}'`);
+  await waitFor(() => existsSync(status) && readFileSync(status, 'utf8').endsWith('\n'), `"${command}" to finish`);
+  return { stdout: readFileSync(stdout, 'utf8'), stderr: readFileSync(stderr, 'utf8'), status: readFileSync(status, 'utf8').trim() };
+}
+
+async function paneListDescribesPanes(): Promise<void> {
+  await closeAllTerminals();
+  const api = await vshellApi();
+  const caller = await openTerminal({ ...api.relayTerminalOptions(), location: editor });
+  const other = await openTerminal({ shellPath: '/bin/sh', location: vscode.TerminalLocation.Panel });
+  other.show(false);
+  await waitFor(() => /^\d+$/.test(nameOf(other)), 'the panel terminal id');
+  caller.show(false);
+  await waitFor(() => hasPaneLabel(caller) && vscode.window.activeTerminal === caller, 'the caller labelled and focused');
+  const { stdout, status } = await runInTerminal(caller, 'vshell pane list', 'pane-list');
+  assert.equal(status, '0');
+  const { panes } = JSON.parse(stdout) as { panes: ListedPane[] };
+  assert.deepEqual(panes, [
+    { id: paneIdOf(caller), label: nameOf(caller), location: 'editor', column: 1, captured: true, focused: true },
+    { id: paneIdOf(other), label: nameOf(other), location: 'panel', captured: false, focused: false },
+  ]);
+}
+
+async function unknownCommandIsAUsageError(): Promise<void> {
+  await closeAllTerminals();
+  const api = await vshellApi();
+  const caller = await openTerminal({ ...api.relayTerminalOptions(), location: editor });
+  await waitFor(() => hasPaneLabel(caller), 'the caller labelled');
+  const { stdout, stderr, status } = await runInTerminal(caller, 'vshell pane explode', 'usage-error');
+  assert.equal(status, '2');
+  assert.equal(stdout, '');
+  assert.deepEqual(JSON.parse(stderr), { error: { code: 'usage', message: 'unknown command "pane explode"; run "vshell --help"' } });
+}
+
 const paneIdOf = (terminal: vscode.Terminal): number => Number(/^(\d+)( · |$)/.exec(nameOf(terminal))?.[1] ?? Number.NaN);
 const hasPaneLabel = (terminal: vscode.Terminal): boolean => /^\d+ · /.test(nameOf(terminal));
 
@@ -176,5 +223,7 @@ export const scenarios: Readonly<Record<string, Scenario>> = {
   relayShellRunsCommandsWithSocket,
   programTitleReachesLabel,
   otherProfileTerminalGetsOnlyItsId,
+  paneListDescribesPanes,
+  unknownCommandIsAUsageError,
   prepareReload,
 };

@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
 
@@ -28,6 +28,16 @@ export function writeLauncher(storageDir: string, relayEntry: string): string {
   const launcher = join(storageDir, 'vshell-host.js');
   writeFileSync(launcher, `require(${JSON.stringify(relayEntry)});\n`);
   return launcher;
+}
+
+// Terminals find vshell on PATH; the script runs VS Code's Electron as Node, so no Node install is needed.
+export function writeCliLauncher(storageDir: string, executable: string, cliEntry: string): string {
+  const binDir = join(storageDir, 'bin');
+  mkdirSync(binDir, { recursive: true });
+  const script = join(binDir, 'vshell');
+  writeFileSync(script, `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec ${JSON.stringify(executable)} ${JSON.stringify(cliEntry)} "$@"\n`);
+  chmodSync(script, 0o755);
+  return binDir;
 }
 
 export function relayTerminalOptions(launch: RelayLaunch): vscode.TerminalOptions {
