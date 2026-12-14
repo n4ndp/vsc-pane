@@ -1,5 +1,5 @@
 import { identifyAgent, type AgentNaming } from '../domain/agent-process';
-import { evaluatesEveryTick, newTrack, noAgent, readAgent, trackAgent, type AgentProbe, type AgentReading, type AgentTrack } from '../domain/agent-state';
+import { evaluatesEveryTick, newTrack, noAgent, readAgent, trackAgent, type AgentProbe, type AgentReading, type AgentTrack, type ScreenView } from '../domain/agent-state';
 import { classify, manifestNamed, type AgentState, type CompiledManifest } from '../domain/detection';
 import { ProtocolFailure } from '../domain/protocol';
 import type { Screen } from '../emulator/screen';
@@ -71,18 +71,21 @@ export function createAgentStates({ screens, shellOf, manifests, naming }: Agent
     return { agent: job === undefined ? undefined : identifyAgent(job, naming), shellExited: false };
   }
 
-  const classifyScreen = (screen: Screen) => (agent: string) => {
-    const manifest = manifestNamed(manifests, agent);
-    if (manifest === undefined) throw new Error(`no manifest for agent ${agent}`);
-    return classify(manifest, screen.detectionInput());
-  };
+  const viewOf = (screen: Screen): ScreenView => ({
+    alternateScreen: screen.alternateScreen(),
+    classify: (agent) => {
+      const manifest = manifestNamed(manifests, agent);
+      if (manifest === undefined) throw new Error(`no manifest for agent ${agent}`);
+      return classify(manifest, screen.detectionInput());
+    },
+  });
 
   function read(hostPid: number, screen: Screen): PublishedState {
     const now = Date.now();
     const entry = entryOf(hostPid);
     if (trackAgent(entry.track, probe(hostPid), now)) screen.clearAgentEvidence();
     Object.assign(entry, { version: screen.contentVersion(), probedAt: now });
-    const reading = readAgent({ track: entry.track, published: entry.published, now }, classifyScreen(screen));
+    const reading = readAgent({ track: entry.track, published: entry.published, now }, viewOf(screen));
     if (sameReading(reading, entry.published)) return entry.published;
     sequence += 1;
     entry.published = { agent: reading.agent, state: reading.state, rule: reading.rule, seq: sequence };
