@@ -1,9 +1,13 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
-import { evaluatesEveryTick, newTrack, noAgent, readAgent, startupGraceMs, trackAgent, type AgentReading, type AgentTrack } from '../../src/domain/agent-state';
+import { evaluatesEveryTick, newTrack, noAgent, readAgent, startupGraceMs, trackAgent, type AgentReading, type AgentTrack, type ScreenView } from '../../src/domain/agent-state';
 import type { AgentState, Classification } from '../../src/domain/detection';
 
-const seen = (state: AgentState, rule: string = state, flags: Partial<Classification> = {}): (() => Classification) => () => ({ state, rule, visibleIdle: false, visibleBlocker: false, skipStateUpdate: false, ...flags });
+const seen = (state: AgentState, rule: string = state, flags: Partial<Classification> = {}): ScreenView => ({
+  alternateScreen: false,
+  classify: () => ({ state, rule, visibleIdle: false, visibleBlocker: false, skipStateUpdate: false, ...flags }),
+});
+const onAlternateScreen = (view: ScreenView): ScreenView => ({ ...view, alternateScreen: true });
 
 function trackedAgent(agent: string, since: number): AgentTrack {
   const track = newTrack(since);
@@ -68,10 +72,11 @@ describe('readAgent', () => {
     assert.equal(readAgent({ track, published: working, now: afterGrace + 700 }, seen('idle')).state, 'idle');
   });
 
-  it('does not hold an idle the screen shows plainly, nor one that follows a state other than working', () => {
+  it('does not hold an idle the screen shows plainly, nor a plain idle that follows idle', () => {
     const track = trackedAgent('claude', 0);
     assert.equal(readAgent({ track, published: working, now: afterGrace }, seen('idle', 'live_prompt_box', { visibleIdle: true })).state, 'idle');
-    assert.equal(readAgent({ track, published: { ...working, state: 'blocked' }, now: afterGrace }, seen('idle')).state, 'idle');
+    const idle: AgentReading = { agent: 'claude', state: 'idle', rule: 'live_prompt_box' };
+    assert.equal(readAgent({ track, published: idle, now: afterGrace }, seen('idle')).rule, 'idle');
   });
 
   it('drops a held idle when the agent works again', () => {
@@ -79,6 +84,39 @@ describe('readAgent', () => {
     readAgent({ track, published: working, now: afterGrace }, seen('idle'));
     assert.equal(readAgent({ track, published: working, now: afterGrace + 100 }, seen('working')).state, 'working');
     assert.equal(track.pendingIdle, undefined);
+  });
+});
+
+describe('readAgent while the agent is missing from the foreground', () => {
+  it('keeps the published state instead of reading a screen the agent no longer draws', () => {
+    const track = trackedAgent('agy', 0);
+    const trustDialog: AgentReading = { agent: 'agy', state: 'blocked', rule: 'trust_prompt' };
+    trackAgent(track, { agent: undefined, shellExited: false }, afterGrace);
+    assert.equal(readAgent({ track, published: trustDialog, now: afterGrace }, seen('idle', 'default_known_agent_idle')), trustDialog);
+    assert.equal(track.pendingIdle, undefined);
+  });
+});
+
+describe('readAgent when a full-screen agent leaves the alternate screen', () => {
+  // agy leaves its alternate screen as it exits and stays the foreground job a moment longer; the screen then shows
+  // what the shell printed before it, which no agent rule describes.
+  it('keeps the published state once the agent drew on the alternate screen and the normal screen is back', () => {
+    const track = trackedAgent('agy', 0);
+    const dialog: AgentReading = { agent: 'agy', state: 'blocked', rule: 'trust_prompt' };
+    assert.deepEqual(readAgent({ track, published: noAgent, now: afterGrace }, onAlternateScreen(seen('blocked', 'trust_prompt'))), dialog);
+    assert.equal(readAgent({ track, published: dialog, now: afterGrace + 100 }, seen('idle')), dialog);
+  });
+
+  it('reads the normal screen of an agent that never drew on the alternate screen', () => {
+    const track = trackedAgent('claude', 0);
+    assert.equal(readAgent({ track, published: working, now: afterGrace }, seen('idle', 'live_prompt_box', { visibleIdle: true })).state, 'idle');
+  });
+
+  it('forgets the alternate screen when the agent is replaced', () => {
+    const track = trackedAgent('agy', 0);
+    readAgent({ track, published: noAgent, now: afterGrace }, onAlternateScreen(seen('blocked')));
+    trackAgent(track, { agent: 'claude', shellExited: false }, afterGrace);
+    assert.equal(readAgent({ track, published: noAgent, now: afterGrace * 2 + 1 }, seen('idle')).state, 'idle');
   });
 });
 

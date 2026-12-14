@@ -17,6 +17,13 @@ export interface AgentTrack {
   agentSince: number;
   misses: number;
   pendingIdle: PendingIdle | undefined;
+  drewAlternateScreen: boolean;
+}
+
+// What the pane's screen shows at one evaluation: whether a full-screen program holds it, and how a manifest reads it.
+export interface ScreenView {
+  readonly alternateScreen: boolean;
+  readonly classify: (agent: string) => Classification;
 }
 
 // Herdr's timings (src/pane.rs and src/pane/agent_detection.rs).
@@ -27,7 +34,7 @@ const idleHoldCapMs = 700;
 
 export const noAgent: AgentReading = { agent: null, state: 'unknown', rule: 'no_agent' };
 
-export const newTrack = (now: number): AgentTrack => ({ agent: undefined, agentSince: now, misses: 0, pendingIdle: undefined });
+export const newTrack = (now: number): AgentTrack => ({ agent: undefined, agentSince: now, misses: 0, pendingIdle: undefined, drewAlternateScreen: false });
 
 export interface AgentProbe {
   readonly agent: string | undefined;
@@ -40,13 +47,13 @@ export function trackAgent(track: AgentTrack, probe: AgentProbe, now: number): b
   if (probe.agent !== undefined) {
     track.misses = 0;
     if (probe.agent === track.agent) return false;
-    Object.assign(track, { agent: probe.agent, agentSince: now, pendingIdle: undefined });
+    Object.assign(track, { agent: probe.agent, agentSince: now, pendingIdle: undefined, drewAlternateScreen: false });
     return true;
   }
   if (track.agent === undefined) return false;
   track.misses += 1;
   if (!probe.shellExited && track.misses < agentMissConfirmations) return false;
-  Object.assign(track, { agent: undefined, agentSince: now, misses: 0, pendingIdle: undefined });
+  Object.assign(track, { agent: undefined, agentSince: now, misses: 0, pendingIdle: undefined, drewAlternateScreen: false });
   return true;
 }
 
@@ -79,16 +86,28 @@ function holdsIdle(evaluation: Evaluation, next: Classification): boolean {
   return false;
 }
 
-// Nothing is classified while a new agent starts, because its screen may still show the previous program.
-export function readAgent(evaluation: Evaluation, classification: (agent: string) => Classification): AgentReading {
+// The screen does not show the agent while it is missing from the foreground (Herdr skips a job in the background), nor
+// once an agent that drew on the alternate screen is back on the normal one: agy leaves its alternate screen as it
+// exits and stays the foreground job a moment longer, and the normal screen holds what the shell printed before it.
+function agentOffScreen(track: AgentTrack, alternateScreen: boolean): boolean {
+  if (alternateScreen) track.drewAlternateScreen = true;
+  return track.misses > 0 || (track.drewAlternateScreen && !alternateScreen);
+}
+
+// Nothing is classified while a new agent starts either, because its screen may still show the previous program.
+export function readAgent(evaluation: Evaluation, view: ScreenView): AgentReading {
   const { track, published, now } = evaluation;
   const agent = track.agent;
   if (agent === undefined) return noAgent;
+  if (agentOffScreen(track, view.alternateScreen)) {
+    track.pendingIdle = undefined;
+    return published;
+  }
   if (now - track.agentSince < startupGraceMs) {
     track.pendingIdle = undefined;
     return { agent, state: 'unknown', rule: 'startup_grace' };
   }
-  const next = classification(agent);
+  const next = view.classify(agent);
   if (next.skipStateUpdate) {
     track.pendingIdle = undefined;
     return published.agent === agent ? published : { agent, state: 'unknown', rule: next.rule };

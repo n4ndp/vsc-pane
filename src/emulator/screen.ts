@@ -20,6 +20,7 @@ export interface Screen {
   visibleLines(): string[];
   applicationCursorKeys(): boolean;
   bracketedPasteMode(): boolean;
+  alternateScreen(): boolean;
   detectionInput(): DetectionInput;
   clearAgentEvidence(): void;
   contentVersion(): number;
@@ -125,6 +126,7 @@ export function createScreen({ columns, rows, snapshot }: ScreenState): Screen {
     visibleLines: () => withoutTrailingBlankLines(logicalLines(buffer(), buffer().viewportY, buffer().viewportY + terminal.rows)),
     applicationCursorKeys: () => terminal.modes.applicationCursorKeysMode,
     bracketedPasteMode: () => terminal.modes.bracketedPasteMode,
+    alternateScreen: () => buffer().type === 'alternate',
     detectionInput: () => ({ screen: detectionText(terminal), title: evidence.title, progress: evidence.progress }),
     clearAgentEvidence: () => {
       evidence.title = '';
