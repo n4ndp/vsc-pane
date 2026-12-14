@@ -63,6 +63,7 @@ export async function submitPrompt(agents: AgentStates, target: PromptTarget, op
   requireIdle(await screen.whenParsed(() => agents.read(hostPid, screen)), target.id);
   target.write(encodePaste(options.text, await screen.whenParsed(() => screen.bracketedPasteMode())));
   await pause(submitDelayMs);
+  if (options.signal.aborted) throw refuse('cancelled', `the client disconnected before Enter; the text was typed into pane ${String(target.id)} but not submitted`);
   // The typed text is on the screen now and may quote a dialog, so only the agent's presence is checked again.
   if (agents.probeAgent(hostPid) === undefined) throw refuse('agent_exited', `the agent in pane ${String(target.id)} exited before Enter; the text was typed but not submitted`);
   target.write('\r');

@@ -46,9 +46,9 @@ Options:
 
 split and new print the new pane's id as JSON, start in the directory of the pane they
 open next to, and leave the focus on the pane running vshell. A pane in the panel cannot
-be split. read joins the rows of a wrapped line. read, state and wait answer with code
-"uncaptured" for panes not started with the vsc-shell profile. send-text and send-keys
-print the pane's id.
+be split. read joins the rows of a wrapped line. read, state, wait and prompt answer with
+code "uncaptured" for panes not started with the vsc-shell profile. send-text and
+send-keys print the pane's id.
 Keys: enter, esc, tab, shift+tab, space, backspace, delete, pageup, pagedown, up, down,
 left, right, home, end, ctrl+<letter>, alt+<key>; arrows, home and end follow the
 application cursor mode of the pane. Panes are numbered (1, 2, ...); numbers are not
