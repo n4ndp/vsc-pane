@@ -27,7 +27,7 @@ export interface PaneListInput {
 const plainText = (name: string): string => name.replaceAll('\u00a0', ' ');
 
 // The API links a terminal to its editor tab only by label; panel terminals have no tab at all.
-function locationOf(name: string, editorTabs: readonly EditorTabSnapshot[]): PaneLocation {
+export function locationOf(name: string, editorTabs: readonly EditorTabSnapshot[]): PaneLocation {
   const tabs = editorTabs.filter((tab) => tab.label === name);
   const [tab] = tabs;
   if (tab === undefined) return { location: 'panel' };

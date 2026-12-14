@@ -128,3 +128,11 @@ Goal: tab label `id · title · place` updated while the user works in another t
 - `onDidCloseTerminal` fires for every terminal when the window reloads; `exitStatus.reason === TerminalExitReason.Shutdown` tells it apart from a real close, so pane ids are not released on reload.
 - VS Code refreshes terminal profiles at most every 2 s (`@throttle(2000)` on `refreshAvailableProfiles`); a terminal opened right after writing the profile settings still starts with the previous default.
 - npm 11 asks for `allowScripts` before running node-pty's `node-gyp rebuild`; the N-API build loads under VS Code's Electron.
+
+## Product increment 2 findings (VS Code 1.150.0, Linux)
+
+- `createTerminal` with an explicit `viewColumn` (the group's own `TabGroup.viewColumn`) adds the tab to that group even when `workbench.editor.autoLockGroups` has locked it, and the group stays locked: a probe opened at `ViewColumn.Active` from that group still lands in another group. The unlock → create → lock sequence of spike 01 is only needed for `ViewColumn.Active`, so `pane new` does not touch lock state, which the API cannot read.
+- `workbench.action.closeAllGroups` leaves one empty group that keeps the lock of an earlier split; a terminal opened at `ViewColumn.Active` then skips it and creates a second group. Tests unlock that group after resetting the editor area.
+- Splits keep the spike 03 mechanism unchanged on the product relay: focus the anchor's group, `workbench.action.newGroup{Left,Right,Above,Below}`, `createTerminal` at `ViewColumn.Active` with `preserveFocus`, then wait until the relay has attached and the tab shows the pane id before sending `--command` and moving focus back to the caller.
+- The caller is found from the CLI's ancestor process ids (`/proc/<pid>/stat`): a relay terminal's process is the relay, which is an ancestor of the shell that runs `vshell`. The new pane's working directory is read from `/proc/<pid>/cwd` of the anchor's inner shell, whose pid the relay reports when it attaches.
+

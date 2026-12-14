@@ -27,6 +27,11 @@ const dash = String.raw`\s*[-–—|:]\s*`;
 
 export const labelSeparator = ' · ';
 
+export function paneIdOfLabel(label: string): number | undefined {
+  const match = /^(\d+)(?:[ \u00a0]·[ \u00a0]|$)/.exec(label);
+  return match?.[1] === undefined ? undefined : Number(match[1]);
+}
+
 const sameText = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase();
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 const isLocation = (word: string): boolean => /^(~$|~\/|\/)/.test(word.replace(wrapping, ''));
