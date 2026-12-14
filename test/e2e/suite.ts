@@ -1,25 +1,34 @@
-import { scenarios } from './scenarios';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { afterReloadScenarios, reloadWindow, scenarios, type Scenario } from './scenarios';
+import { scratchFile } from './support';
 
-interface Outcome {
+export interface Outcome {
   readonly name: string;
   readonly error?: string;
 }
 
-async function runScenario(name: string, scenario: () => Promise<void>): Promise<Outcome> {
+async function runScenario(name: string, scenario: Scenario): Promise<Outcome> {
   return scenario().then(
     () => ({ name }),
     (error: unknown) => ({ name, error: error instanceof Error ? (error.stack ?? error.message) : String(error) }),
   );
 }
 
-export async function run(): Promise<void> {
-  const profile = process.env['VSHELL_E2E_PROFILE'] ?? 'unknown';
+async function runAll(entries: readonly (readonly [string, Scenario])[]): Promise<Outcome[]> {
   const outcomes: Outcome[] = [];
-  for (const [name, scenario] of Object.entries(scenarios)) outcomes.push(await runScenario(name, scenario));
-  outcomes.forEach(({ name, error }) => {
-    console.log(`[${profile}] ${error === undefined ? 'PASS' : 'FAIL'} ${name}${error === undefined ? '' : `\n${error}`}`);
-  });
-  const failed = outcomes.filter((outcome) => outcome.error !== undefined).length;
-  console.log(`[${profile}] ${String(outcomes.length - failed)}/${String(outcomes.length)} scenarios passed`);
-  if (failed > 0) throw new Error(`${String(failed)} scenario(s) failed`);
+  for (const [name, scenario] of entries) outcomes.push(await runScenario(name, scenario));
+  return outcomes;
+}
+
+// A window reload restarts the extension host; the marker carries the first half of the results across it.
+export async function runSuite(): Promise<Outcome[] | 'reloading'> {
+  const reloadMarker = scratchFile('reload-marker.json');
+  if (!existsSync(reloadMarker)) {
+    writeFileSync(reloadMarker, JSON.stringify(await runAll(Object.entries(scenarios))));
+    reloadWindow();
+    return 'reloading';
+  }
+  const before = JSON.parse(readFileSync(reloadMarker, 'utf8')) as Outcome[];
+  rmSync(reloadMarker);
+  return [...before, ...(await runAll(Object.entries(afterReloadScenarios)))];
 }

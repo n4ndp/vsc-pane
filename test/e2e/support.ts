@@ -17,9 +17,13 @@ export async function waitFor(condition: () => boolean, description: string): Pr
 }
 
 // Labels travel as process titles with no-break spaces; tests read them as plain text.
-export const nameOf = (terminal: vscode.Terminal): string => terminal.name.replaceAll(' ', ' ');
+export const nameOf = (terminal: vscode.Terminal): string => terminal.name.replaceAll('\u00a0', ' ');
 
-export const scratchFile = (name: string): string => join(process.env['VSHELL_E2E_SCRATCH'] ?? '', name);
+export function scratchFile(name: string): string {
+  const scratch = process.env['VSHELL_E2E_SCRATCH'];
+  if (scratch === undefined || scratch === '') throw new Error('VSHELL_E2E_SCRATCH is not set');
+  return join(scratch, name);
+}
 
 export async function vshellApi(): Promise<VshellApi> {
   const extension = vscode.extensions.getExtension<VshellApi>('n4ndp.vsc-shell');
