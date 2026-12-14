@@ -6,15 +6,15 @@ import * as vscode from 'vscode';
 import { encodeError, encodeResult, parseRequest } from '../domain/protocol';
 import { listenOnLines } from './line-server';
 import { createPaneRegistry, type PaneRegistry } from './panes';
+import { confirmDefaultProfile, installDefaultProfile, refreshInstalledProfile, relayTerminalOptions, writeLauncher, type RelayLaunch } from './relay-launch';
 
 export interface VshellApi {
   readonly socketPath: string;
   relayTerminalOptions(): vscode.TerminalOptions;
+  installDefaultProfile(): Promise<void>;
 }
 
 const socketPathKey = 'vsc-shell.socketPath';
-// Node can only grow a process title into the space its arguments already take, so the relay gets spare room.
-const titleRoom = `--title-room=${'.'.repeat(160)}`;
 
 let server: Server | undefined;
 
@@ -53,11 +53,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vshell
   const panes = createPaneRegistry(context.workspaceState);
   server = await listenOnLines(socketPath, handleLine(panes));
   context.environmentVariableCollection.replace('VSHELL_SOCKET', socketPath);
-  context.subscriptions.push(releaseClosedPanes(panes));
   const relayEntry = context.asAbsolutePath(join('out', 'src', 'host', 'relay.js'));
+  const launch: RelayLaunch = { executable: process.execPath, launcher: writeLauncher(context.globalStorageUri.fsPath, relayEntry) };
+  await refreshInstalledProfile(launch);
+  context.subscriptions.push(
+    releaseClosedPanes(panes),
+    vscode.commands.registerCommand('vsc-shell.useAsDefaultProfile', () => confirmDefaultProfile(launch)),
+  );
   return {
     socketPath,
-    relayTerminalOptions: () => ({ shellPath: process.execPath, shellArgs: [relayEntry, titleRoom], env: { ELECTRON_RUN_AS_NODE: '1' } }),
+    relayTerminalOptions: () => relayTerminalOptions(launch),
+    installDefaultProfile: () => installDefaultProfile(launch),
   };
 }
 
