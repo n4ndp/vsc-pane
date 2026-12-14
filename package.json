@@ -18,11 +18,23 @@
   "activationEvents": [
     "onStartupFinished"
   ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "vsc-shell.useAsDefaultProfile",
+        "title": "Use as Default Terminal Profile",
+        "category": "vsc-shell"
+      }
+    ]
+  },
   "scripts": {
     "build": "tsc -p .",
     "lint": "eslint .",
     "test:unit": "npm run build && node --test 'out/test/unit/**/*.test.js'",
     "test:e2e": "npm run build && node out/test/e2e/run.js"
+  },
+  "dependencies": {
+    "node-pty": "1.1.0"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -32,9 +44,6 @@
     "eslint": "10.17.0",
     "typescript": "6.0.3",
     "typescript-eslint": "8.75.0"
-  },
-  "dependencies": {
-    "node-pty": "1.1.0"
   },
   "allowScripts": {
     "node-pty@1.1.0": true
