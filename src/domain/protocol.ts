@@ -9,15 +9,17 @@ export type Request = { readonly method: 'host.attach'; readonly hostPid: number
 
 export type ParsedRequest = Request | { readonly error: ProtocolError };
 
+const invalidJson = Symbol('invalid JSON');
+
 function parseJson(line: string): unknown {
   try {
     return JSON.parse(line) as unknown;
   } catch {
-    return undefined;
+    return invalidJson;
   }
 }
 
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null;
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const failure = (code: ErrorCode, message: string): ParsedRequest => ({ error: { code, message } });
 
 function parseHostAttach(message: Readonly<Record<string, unknown>>): ParsedRequest {
@@ -28,7 +30,8 @@ function parseHostAttach(message: Readonly<Record<string, unknown>>): ParsedRequ
 
 export function parseRequest(line: string): ParsedRequest {
   const message = parseJson(line);
-  if (!isRecord(message)) return failure('bad_request', 'request is not valid JSON');
+  if (message === invalidJson) return failure('bad_request', 'request is not valid JSON');
+  if (!isRecord(message)) return failure('bad_request', 'request must be a JSON object');
   const method = message['method'];
   if (method === 'host.attach') return parseHostAttach(message);
   if (method === 'pane.list') return { method: 'pane.list' };

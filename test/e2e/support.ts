@@ -28,7 +28,9 @@ export function scratchFile(name: string): string {
 export async function vshellApi(): Promise<VshellApi> {
   const extension = vscode.extensions.getExtension<VshellApi>('n4ndp.vsc-shell');
   assert.ok(extension, 'vsc-shell is installed');
-  return extension.activate();
+  const api = await extension.activate();
+  assert.ok(api, 'vsc-shell exposes its API outside production installs');
+  return api;
 }
 
 export async function openTerminal(options: vscode.TerminalOptions): Promise<vscode.Terminal> {

@@ -15,6 +15,11 @@ describe('parseRequest', () => {
     assert.deepEqual(parseRequest('nope'), { error: { code: 'bad_request', message: 'request is not valid JSON' } });
   });
 
+  it('rejects JSON that is not an object', () => {
+    assert.deepEqual(parseRequest('[1]'), { error: { code: 'bad_request', message: 'request must be a JSON object' } });
+    assert.deepEqual(parseRequest('null'), { error: { code: 'bad_request', message: 'request must be a JSON object' } });
+  });
+
   it('rejects an unknown method', () => {
     assert.deepEqual(parseRequest('{"method":"pane.explode"}'), { error: { code: 'unknown_method', message: 'unknown method "pane.explode"' } });
   });
