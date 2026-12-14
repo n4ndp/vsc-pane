@@ -58,4 +58,21 @@ describe('agent states', () => {
     assert.equal(await failureOf(cancelled), 'cancelled');
     assert.equal(await failureOf(waitFor(pane, ['idle'], { timeoutMs: 200 })), 'timeout');
   });
+
+  it('settles every one of many concurrent waits once, by its timeout, its client or the pane closing', async (t) => {
+    const pane = openPane(t);
+    const clients = Array.from({ length: 50 }, () => new AbortController());
+    const waits = clients.map((client, index) =>
+      failureOf(index % 3 === 0 ? waitFor(pane, ['idle'], { timeoutMs: 50 + index }) : waitFor(pane, ['idle', 'working'], { signal: client.signal, timeoutMs: 60000 })),
+    );
+    clients.forEach((client, index) => {
+      if (index % 3 === 1) setTimeout(() => {
+        client.abort();
+      }, index * 2);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    pane.agents.forget(pane.shell.pid);
+    const expected = clients.map((_, index) => ['timeout', 'cancelled', 'pane_closed'][index % 3]);
+    assert.deepEqual(await Promise.all(waits), expected);
+  });
 });
