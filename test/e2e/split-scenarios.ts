@@ -285,6 +285,9 @@ async function anchorWithSharedLabelIsRefused(): Promise<void> {
     await vscode.commands.executeCommand('workbench.action.terminal.renameWithArg', { name: 'twin' });
     await waitFor(() => twin.name === 'twin', 'the manual rename');
   }
+  // The tab label follows the terminal name a moment later, and pane list reads tab labels.
+  const twinTabs = (): number => vscode.window.tabGroups.all.flatMap((group) => group.tabs).filter((tab) => tab.label === 'twin').length;
+  await waitFor(() => twinTabs() === 2, `both tabs labelled "twin", seen ${String(twinTabs())}`);
   caller.show(false);
   await waitFor(() => activeTabLabel() === caller.name, 'focus back on the caller');
   const { stdout } = await runInTerminal(caller, 'vshell pane list', 'twins-list');
