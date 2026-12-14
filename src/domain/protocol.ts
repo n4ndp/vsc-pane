@@ -197,10 +197,9 @@ function waitCondition(message: Message): WaitCondition {
 
 function promptWait(message: Message): WaitCondition | undefined {
   const wait = message['wait'];
-  if (wait !== undefined && typeof wait !== 'boolean') throw badRequest('wait must be a boolean');
-  if (wait === true) return waitCondition(message);
-  if (message['until'] !== undefined || message['timeoutMs'] !== undefined) throw badRequest('until and timeoutMs need wait');
-  return undefined;
+  if (wait === undefined) return undefined;
+  if (!isRecord(wait)) throw badRequest('wait must be an object with until and timeoutMs');
+  return waitCondition(wait);
 }
 
 function splitRequest(message: Message): SplitRequest {
