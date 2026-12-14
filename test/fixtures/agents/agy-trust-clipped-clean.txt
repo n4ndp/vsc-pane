@@ -1,0 +1,8 @@
+Accessing workspace:
+
+/tmp/vsc-shell-fixtures/session/a8acc5ff-df0d-4478-904e-
+a8ee3f7b4757/scratchpad/runs/f3-communication-clean/agy-untrusted-8MgPy9
+
+Do you trust the contents of this project?
+
+Antigravity CLI requires permission to read, edit, and execute files here.

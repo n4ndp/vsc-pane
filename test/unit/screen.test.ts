@@ -93,3 +93,58 @@ describe('screen', () => {
     assert.deepEqual(screen.recentLines(1), ['0123456789abcdefghij']);
   });
 });
+
+describe('screen detection input', () => {
+  const detectionText = async (output: string, size = { columns: 20, rows: 5 }): Promise<string> => (await screenWith(output, size)).detectionInput().screen;
+
+  it('reads as many rows as the screen has, ending at the last written row, with a final line break', async () => {
+    assert.equal(await detectionText('one\r\ntwo'), 'one\ntwo\n');
+    assert.equal(await detectionText(''), '');
+  });
+
+  it('takes rows from the scrollback when the bottom of the screen is blank', async () => {
+    const lines = Array.from({ length: 8 }, (_, index) => `l${String(index)}`).join('\r\n');
+    assert.equal(await detectionText(`${lines}\u001b[2J\u001b[Htop`), 'l0\nl1\nl2\ntop\n');
+  });
+
+  it('ends at the cursor row when it is below the written rows, without trailing blank rows', async () => {
+    assert.equal(await detectionText('a\r\n\r\n\r\n'), 'a\n');
+    assert.equal(await detectionText('a\r\n\r\nb   \r\n'), 'a\n\nb\n');
+  });
+
+  it('reads physical rows, so a wrapped line spans two rows', async () => {
+    assert.equal(await detectionText('0123456789abc', { columns: 10, rows: 5 }), '0123456789\nabc\n');
+  });
+
+  it('reads the last rows of the alternate screen', async () => {
+    assert.equal(await detectionText('main\r\n\u001b[?1049h\u001b[3;1Hmenu'), '\n\nmenu\n');
+  });
+
+  it('keeps the latest OSC 0 or 2 title and OSC 9 report, without control characters and capped', async () => {
+    const screen = await screenWith('\u001b]0;⠂ Working\u0007\u001b]9;4;3;\u0007');
+    assert.deepEqual(screen.detectionInput(), { screen: '', title: '⠂ Working', progress: '4;3;' });
+    screen.write(`\u001b]2;a\u0001b${'x'.repeat(300)}\u001b\\`);
+    const title = await screen.whenParsed(() => screen.detectionInput().title);
+    assert.equal(title, `ab${'x'.repeat(254)}`);
+  });
+
+  it('forgets the title and progress when an agent is replaced', async () => {
+    const screen = await screenWith('\u001b]0;✳ Claude\u0007\u001b]9;4;0;\u0007');
+    screen.clearAgentEvidence();
+    assert.deepEqual(screen.detectionInput(), { screen: '', title: '', progress: '' });
+  });
+
+  it('counts parsed output and resizes as content changes', async () => {
+    const screen = await screenWith('');
+    const before = screen.contentVersion();
+    screen.write('x');
+    await screen.whenParsed(() => undefined);
+    screen.resize({ columns: 30, rows: 5 });
+    assert.equal(screen.contentVersion(), before + 2);
+  });
+
+  it('reports the bracketed paste mode the program turned on', async () => {
+    assert.equal((await screenWith('')).bracketedPasteMode(), false);
+    assert.equal((await screenWith('\u001b[?2004h')).bracketedPasteMode(), true);
+  });
+});

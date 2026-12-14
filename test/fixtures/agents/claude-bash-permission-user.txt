@@ -1,0 +1,23 @@
+  /tmp/vsc-shell-fixtures/session/a8acc5ff-df0d-4478-904e-a8ee3f7b4757/scratc 
+  hpad/runs/f3-communication-user/permission-probe                                            
+
+  Touching the permission-probe file at the given path
+  ⎿  $ touch /tmp/vsc-shell-fixtures/session/a8acc5ff-df0d-4478-904e-a8ee3f7b4
+     757/scratchpad/runs/f3-communication-user/permission-probe
+
+──────────────────────────────────────────────────────────────────────────────────────────────
+ Bash command
+ Tip: auto mode handles these prompts for you — choose "switch to auto mode" below
+ Touch the permission-probe file at the given path
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ touch /tmp/vsc-shell-fixtures/session/a8acc5ff-df0d-4478-904e-a8ee3f7b4757
+ │ /scratchpad/runs/f3-communication-user/permission-probe
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to /tmp/vsc-shell-fixtures/session/a8acc5f
+      f-df0d-4478-904e-a8ee3f7b4757/scratchpad/runs/f3-communication-user from this project
+   3. Yes, and switch to auto mode · auto mode handles these prompts for you
+   4. No
+
+ Esc to cancel · Tab to amend
