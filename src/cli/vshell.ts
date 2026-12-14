@@ -1,6 +1,6 @@
 import { createConnection } from 'node:net';
 import { ancestorPids } from '../platform/processes';
-import { helpText, parseCommand, standardInputText, type CliRequest } from './arguments';
+import { helpText, parseCommand, standardInputText, typedText, type CliRequest } from './arguments';
 
 const usageExitCode = 2;
 const failureExitCode = 1;
@@ -43,12 +43,11 @@ function request(socketPath: string, payload: CliRequest & { readonly ancestorPi
   });
 }
 
-// The newline that ends piped text is dropped, so the text is typed without pressing Enter.
 async function readStandardInput(): Promise<string> {
   let text = '';
   process.stdin.setEncoding('utf8');
   for await (const chunk of process.stdin) text += String(chunk);
-  return text.replace(/\n$/, '');
+  return typedText(text);
 }
 
 async function withStandardInput(command: CliRequest): Promise<CliRequest | undefined> {
