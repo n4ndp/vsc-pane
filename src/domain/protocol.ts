@@ -13,7 +13,11 @@ export type ErrorCode =
   | 'timeout'
   | 'agent_exited'
   | 'pane_closed'
-  | 'cancelled';
+  | 'cancelled'
+  | 'agent_not_ready'
+  | 'agent_blocked'
+  | 'agent_busy'
+  | 'agent_prompt_stalled';
 
 export interface ProtocolError {
   readonly code: ErrorCode;
@@ -59,6 +63,8 @@ export interface WaitCondition {
 
 export type WaitRequest = { readonly method: 'pane.wait' } & PaneAddress & WaitCondition;
 
+export type PromptRequest = { readonly method: 'pane.prompt'; readonly text: string; readonly wait: WaitCondition | undefined } & PaneAddress;
+
 export type SplitRequest = { readonly method: 'pane.split'; readonly direction: Direction } & PaneTarget;
 
 export type NewTabRequest = { readonly method: 'pane.new' } & PaneTarget;
@@ -89,7 +95,8 @@ export type Request =
   | SendTextRequest
   | SendKeysRequest
   | StateRequest
-  | WaitRequest;
+  | WaitRequest
+  | PromptRequest;
 
 export type ParsedRequest = Request | { readonly error: ProtocolError };
 
@@ -188,6 +195,14 @@ function waitCondition(message: Message): WaitCondition {
   return { until, timeoutMs };
 }
 
+function promptWait(message: Message): WaitCondition | undefined {
+  const wait = message['wait'];
+  if (wait !== undefined && typeof wait !== 'boolean') throw badRequest('wait must be a boolean');
+  if (wait === true) return waitCondition(message);
+  if (message['until'] !== undefined || message['timeoutMs'] !== undefined) throw badRequest('until and timeoutMs need wait');
+  return undefined;
+}
+
 function splitRequest(message: Message): SplitRequest {
   const direction = message['direction'];
   if (!isDirection(direction)) throw badRequest(`direction must be one of ${directions.join(', ')}`);
@@ -206,6 +221,7 @@ const readers: Readonly<Record<string, (message: Message) => Request>> = {
   'pane.send-keys': (message) => ({ method: 'pane.send-keys', ...paneAddress(message), keys: keyList(message) }),
   'pane.state': (message) => ({ method: 'pane.state', ...paneAddress(message) }),
   'pane.wait': (message) => ({ method: 'pane.wait', ...paneAddress(message), ...waitCondition(message) }),
+  'pane.prompt': (message) => ({ method: 'pane.prompt', ...paneAddress(message), text: nonEmptyText(message), wait: promptWait(message) }),
 };
 
 function readRequest(message: Message): ParsedRequest {

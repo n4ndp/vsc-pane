@@ -54,3 +54,17 @@ export function encodeKeys(names: readonly string[], modes: InputModes): string 
     })
     .join('');
 }
+
+const pasteStart = '\u001b[200~';
+const pasteEnd = '\u001b[201~';
+
+// An end marker inside the text would close the paste early and let the rest arrive as typed keys; removing one can
+// join the text around it into another, so removal repeats until none is left.
+function withoutPasteEnd(text: string): string {
+  let stripped = text;
+  while (stripped.includes(pasteEnd)) stripped = stripped.replaceAll(pasteEnd, '');
+  return stripped;
+}
+
+// A program that turned on bracketed paste (mode 2004) reads the text as one paste, so its newlines do not submit it.
+export const encodePaste = (text: string, bracketedPaste: boolean): string => (bracketedPaste ? `${pasteStart}${withoutPasteEnd(text)}${pasteEnd}` : text);

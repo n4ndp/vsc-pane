@@ -10,7 +10,8 @@ export type CliRequest =
   | { readonly method: 'pane.split'; readonly direction: Direction; readonly pane: number | undefined; readonly command: string | undefined }
   | { readonly method: 'pane.new'; readonly pane: number | undefined; readonly command: string | undefined }
   | { readonly method: 'pane.state'; readonly pane: number | undefined }
-  | ({ readonly method: 'pane.wait'; readonly pane: number | undefined } & WaitCondition);
+  | ({ readonly method: 'pane.wait'; readonly pane: number | undefined } & WaitCondition)
+  | { readonly method: 'pane.prompt'; readonly pane: number | undefined; readonly text: string; readonly wait: WaitCondition | undefined };
 
 export type CliCommand = CliRequest | { readonly help: true } | { readonly error: { readonly code: 'usage'; readonly message: string } };
 
@@ -33,6 +34,10 @@ Usage:
   vshell pane wait [--pane <id>]           Wait until the agent of a pane is in one of some states
         [--until <states>]                 <states> is a comma list of idle, working and blocked
         [--timeout <ms>]                   (idle,blocked by default)
+  vshell pane prompt --text <text>         Submit a prompt to the idle agent of a pane
+        [--pane <id>]                      --text - reads the prompt from standard input
+        [--wait [--until <states>]         --wait waits for the agent to answer it
+        [--timeout <ms>]]
   vshell --help                            Show this help
 
 Options:
@@ -53,6 +58,10 @@ prompt), working, blocked (a dialog needs an answer) or unknown (no agent, an ag
 starting, or a screen no rule reads). wait prints the state it reached; it fails with
 code "agent_exited" when the agent exits, "pane_closed" when the pane closes and
 "timeout" after --timeout milliseconds.
+prompt pastes the text, presses Enter and prints the state after Enter. It refuses with
+"agent_blocked", "agent_busy" or "agent_not_ready" unless the agent is idle. With --wait
+it waits for the agent to start working on the prompt (within 5 s, else
+"agent_prompt_stalled") and then for --until (idle,blocked by default).
 Run vshell inside a terminal of a VS Code window where the vsc-shell extension is active.
 `;
 
@@ -66,6 +75,7 @@ interface OptionValues {
   readonly keys?: string;
   readonly until?: string;
   readonly timeout?: string;
+  readonly wait?: boolean;
 }
 
 const defaultReadLines = 80;
@@ -80,6 +90,9 @@ type CommandReader = (values: OptionValues) => CliCommand;
 
 const usage = (message: string): CliCommand => ({ error: { code: 'usage', message } });
 const text = { type: 'string' } as const;
+const flag = { type: 'boolean' } as const;
+
+type OptionKinds = Readonly<Record<string, typeof text | typeof flag>>;
 
 class UsageError extends Error {}
 
@@ -109,6 +122,12 @@ function readSendText({ pane, text }: OptionValues): CliCommand {
   return { method: 'pane.send-text', pane: paneId(pane), text };
 }
 
+function readPrompt(values: OptionValues): CliCommand {
+  if (values.text === undefined || values.text === '') return usage('"pane prompt" needs --text <text>');
+  if (values.wait !== true && (values.until !== undefined || values.timeout !== undefined)) return usage('--until and --timeout need --wait');
+  return { method: 'pane.prompt', pane: paneId(values.pane), text: values.text, wait: values.wait === true ? waitConditionOf(values) : undefined };
+}
+
 function readSendKeys({ pane, keys }: OptionValues): CliCommand {
   const names = keys?.split(/\s+/).filter((name) => name !== '') ?? [];
   if (names.length === 0) return usage('"pane send-keys" needs --keys "<key> ..."');
@@ -130,7 +149,7 @@ function readSplit(values: OptionValues): CliCommand {
   return { method: 'pane.split', direction, pane: paneId(values.pane), command: values.command };
 }
 
-const commands: Readonly<Record<string, { readonly options: Readonly<Record<string, typeof text>>; readonly read: CommandReader }>> = {
+const commands: Readonly<Record<string, { readonly options: OptionKinds; readonly read: CommandReader }>> = {
   'pane list': { options: {}, read: () => ({ method: 'pane.list' }) },
   'pane split': { options: { direction: text, pane: text, command: text }, read: readSplit },
   'pane new': { options: { pane: text, command: text }, read: (values) => ({ method: 'pane.new', pane: paneId(values.pane), command: values.command }) },
@@ -139,10 +158,11 @@ const commands: Readonly<Record<string, { readonly options: Readonly<Record<stri
   'pane send-keys': { options: { pane: text, keys: text }, read: readSendKeys },
   'pane state': { options: { pane: text }, read: (values) => ({ method: 'pane.state', pane: paneId(values.pane) }) },
   'pane wait': { options: { pane: text, until: text, timeout: text }, read: (values) => ({ method: 'pane.wait', pane: paneId(values.pane), ...waitConditionOf(values) }) },
+  'pane prompt': { options: { pane: text, text, wait: flag, until: text, timeout: text }, read: readPrompt },
 };
 
 // Unknown options and stray words are reported together, in the same words for every command.
-function unexpectedArguments(args: readonly string[], options: Readonly<Record<string, typeof text>>): string[] {
+function unexpectedArguments(args: readonly string[], options: OptionKinds): string[] {
   const { tokens } = parseArgs({ args: [...args], options, strict: false, allowPositionals: true, tokens: true });
   return tokens.flatMap((token) => {
     if (token.kind === 'positional') return [token.value];

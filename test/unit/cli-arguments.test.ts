@@ -119,6 +119,18 @@ describe('parseCommand', () => {
     assert.deepEqual(parseCommand(['pane', 'wait', '--timeout', '1.5']), timeoutError);
   });
 
+  it('reads "pane prompt" with its text, and its wait for the answer', () => {
+    assert.deepEqual(parseCommand(['pane', 'prompt', '--text', 'hi']), { method: 'pane.prompt', pane: undefined, text: 'hi', wait: undefined });
+    assert.deepEqual(parseCommand(['pane', 'prompt', '--pane', '2', '--text', standardInputText, '--wait']), { method: 'pane.prompt', pane: 2, text: '-', wait: { until: ['idle', 'blocked'], timeoutMs: undefined } });
+    assert.deepEqual(parseCommand(['pane', 'prompt', '--text', 'hi', '--wait', '--until', 'blocked', '--timeout', '9000']), { method: 'pane.prompt', pane: undefined, text: 'hi', wait: { until: ['blocked'], timeoutMs: 9000 } });
+  });
+
+  it('rejects "pane prompt" without text, or with wait options but no --wait', () => {
+    assert.deepEqual(parseCommand(['pane', 'prompt']), { error: { code: 'usage', message: '"pane prompt" needs --text <text>' } });
+    assert.deepEqual(parseCommand(['pane', 'prompt', '--text', 'hi', '--timeout', '10']), { error: { code: 'usage', message: '--until and --timeout need --wait' } });
+    assert.deepEqual(parseCommand(['pane', 'prompt', '--text', 'hi', '--wait=yes']), { error: { code: 'usage', message: '"pane prompt": Option \'--wait\' does not take an argument; run "vshell --help"' } });
+  });
+
   it('rejects line counts that are not whole numbers', () => {
     assert.deepEqual(parseCommand(['pane', 'read', '--lines', '1e2']), { error: { code: 'usage', message: '--lines takes a number of lines such as 20' } });
     const negative = parseCommand(['pane', 'read', '--lines', '-3']);
