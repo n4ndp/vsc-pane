@@ -1,6 +1,6 @@
 import { createConnection } from 'node:net';
 import { ancestorPids } from '../platform/processes';
-import { helpText, parseCommand, type CliRequest } from './arguments';
+import { helpText, parseCommand, standardInputText, type CliRequest } from './arguments';
 
 const usageExitCode = 2;
 const failureExitCode = 1;
@@ -43,7 +43,23 @@ function request(socketPath: string, payload: CliRequest & { readonly ancestorPi
   });
 }
 
-function main(argv: readonly string[], env: NodeJS.ProcessEnv): void {
+// The newline that ends piped text is dropped, so the text is typed without pressing Enter.
+async function readStandardInput(): Promise<string> {
+  let text = '';
+  process.stdin.setEncoding('utf8');
+  for await (const chunk of process.stdin) text += String(chunk);
+  return text.replace(/\n$/, '');
+}
+
+async function withStandardInput(command: CliRequest): Promise<CliRequest | undefined> {
+  if (command.method !== 'pane.send-text' || command.text !== standardInputText) return command;
+  const text = await readStandardInput();
+  if (text !== '') return { ...command, text };
+  fail('usage', 'standard input held no text for "pane send-text --text -"', usageExitCode);
+  return undefined;
+}
+
+async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<void> {
   const command = parseCommand(argv);
   if ('help' in command) {
     process.stdout.write(helpText);
@@ -58,7 +74,9 @@ function main(argv: readonly string[], env: NodeJS.ProcessEnv): void {
     fail('no_socket', 'VSHELL_SOCKET is not set; run vshell inside a terminal of a VS Code window with vsc-shell active', failureExitCode);
     return;
   }
-  request(socketPath, { ...command, ancestorPids: ancestorPids(process.pid) });
+  const ready = await withStandardInput(command);
+  if (ready === undefined) return;
+  request(socketPath, { ...ready, ancestorPids: ancestorPids(process.pid) });
 }
 
-main(process.argv.slice(2), process.env);
+void main(process.argv.slice(2), process.env);

@@ -71,5 +71,11 @@ export async function runInTerminal(terminal: vscode.Terminal, command: string, 
   return { stdout: readFileSync(stdout, 'utf8'), stderr: readFileSync(stderr, 'utf8'), status: readFileSync(status, 'utf8').trim() };
 }
 
+export async function vshellError(caller: vscode.Terminal, args: string, outputName: string): Promise<{ status: string; error: { code: string; message: string } }> {
+  const { stdout, stderr, status } = await runInTerminal(caller, `vshell ${args}`, outputName);
+  assert.equal(stdout, '', `vshell ${args} printed nothing on stdout`);
+  return { status, ...(JSON.parse(stderr) as { error: { code: string; message: string } }) };
+}
+
 export const paneIdOf = (terminal: vscode.Terminal): number => Number(/^(\d+)( · |$)/.exec(nameOf(terminal))?.[1] ?? Number.NaN);
 export const hasPaneLabel = (terminal: vscode.Terminal): boolean => /^\d+ · /.test(nameOf(terminal));

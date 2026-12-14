@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
-import { parseCommand } from '../../src/cli/arguments';
+import { parseCommand, standardInputText } from '../../src/cli/arguments';
+import { keyNames } from '../../src/domain/keys';
 
 describe('parseCommand', () => {
   it('reads "pane list"', () => {
@@ -58,5 +59,43 @@ describe('parseCommand', () => {
 
   it('rejects an option without its value', () => {
     assert.deepEqual(parseCommand(['pane', 'new', '--pane']), { error: { code: 'usage', message: `"pane new": Option '--pane <value>' argument missing; run "vshell --help"` } });
+  });
+
+  it('reads "pane read" as the last 80 lines of the caller by default', () => {
+    assert.deepEqual(parseCommand(['pane', 'read']), { method: 'pane.read', pane: undefined, source: 'recent', lines: 80 });
+    assert.deepEqual(parseCommand(['pane', 'read', '--pane', '2', '--lines', '5', '--source', 'recent']), { method: 'pane.read', pane: 2, source: 'recent', lines: 5 });
+  });
+
+  it('reads "pane read" of the visible rows', () => {
+    assert.deepEqual(parseCommand(['pane', 'read', '--source', 'visible']), { method: 'pane.read', pane: undefined, source: 'visible' });
+  });
+
+  it('rejects "pane read" options it cannot use', () => {
+    assert.deepEqual(parseCommand(['pane', 'read', '--source', 'visible', '--lines', '3']), { error: { code: 'usage', message: '--lines applies to --source recent only' } });
+    assert.deepEqual(parseCommand(['pane', 'read', '--source', 'all']), { error: { code: 'usage', message: '--source takes recent or visible' } });
+    assert.deepEqual(parseCommand(['pane', 'read', '--lines', '0']), { error: { code: 'usage', message: '--lines takes a number of lines such as 20' } });
+  });
+
+  it('reads "pane send-text" with its text, or "-" for standard input', () => {
+    assert.deepEqual(parseCommand(['pane', 'send-text', '--pane', '2', '--text', 'ls -la']), { method: 'pane.send-text', pane: 2, text: 'ls -la' });
+    assert.deepEqual(parseCommand(['pane', 'send-text', '--text', '-']), { method: 'pane.send-text', pane: undefined, text: standardInputText });
+    assert.deepEqual(parseCommand(['pane', 'send-text', '--text=-x']), { method: 'pane.send-text', pane: undefined, text: '-x' });
+  });
+
+  it('rejects "pane send-text" without text', () => {
+    const expected = { error: { code: 'usage', message: '"pane send-text" needs --text <text>' } };
+    assert.deepEqual(parseCommand(['pane', 'send-text']), expected);
+    assert.deepEqual(parseCommand(['pane', 'send-text', '--text', '']), expected);
+  });
+
+  it('reads "pane send-keys" as a list of key names', () => {
+    assert.deepEqual(parseCommand(['pane', 'send-keys', '--pane', '3', '--keys', ' up  ctrl+c enter ']), { method: 'pane.send-keys', pane: 3, keys: ['up', 'ctrl+c', 'enter'] });
+  });
+
+  it('rejects "pane send-keys" without keys or with an unknown key', () => {
+    const missing = { error: { code: 'usage', message: '"pane send-keys" needs --keys "<key> ..."' } };
+    assert.deepEqual(parseCommand(['pane', 'send-keys']), missing);
+    assert.deepEqual(parseCommand(['pane', 'send-keys', '--keys', '  ']), missing);
+    assert.deepEqual(parseCommand(['pane', 'send-keys', '--keys', 'up f13']), { error: { code: 'usage', message: `unknown key "f13"; known keys: ${keyNames.join(', ')}` } });
   });
 });
