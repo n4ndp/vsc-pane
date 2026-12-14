@@ -24,7 +24,7 @@ function readSettings(argv: readonly string[], env: NodeJS.ProcessEnv): RunSetti
     codeExecutable: env['VSHELL_E2E_CODE'] ?? '/usr/share/code/code',
     profiles: requested.length > 0 ? requested : ['user', 'clean'],
     keepScratch: env['VSHELL_E2E_KEEP'] === '1',
-    timeoutMs: Number(env['VSHELL_E2E_TIMEOUT_MS'] ?? '240000'),
+    timeoutMs: Number(env['VSHELL_E2E_TIMEOUT_MS'] ?? '480000'),
   };
 }
 

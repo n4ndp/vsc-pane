@@ -18,3 +18,21 @@ export async function waitUntil({ condition, description, timeoutMs, refresh }: 
     await refresh();
   }
 }
+
+export function settleWithin<Value>(promise: PromiseLike<Value>, description: string, timeoutMs: number): Promise<Value> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new ProtocolFailure({ code: 'timeout', message: `timed out after ${String(timeoutMs)} ms waiting for ${description}` }));
+    }, timeoutMs);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+  });
+}

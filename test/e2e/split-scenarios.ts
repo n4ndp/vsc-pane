@@ -1,7 +1,9 @@
 import { strict as assert } from 'node:assert';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import * as vscode from 'vscode';
-import { hasPaneLabel, nameOf, openTerminal, paneIdOf, runInTerminal, scratchFile, vshellApi, waitFor } from './support';
+import { hasPaneLabel, nameOf, openTerminal, paneIdOf, pause, runInTerminal, scratchFile, vshellApi, waitFor, type ListedPane } from './support';
 
 interface Rect {
   readonly left: number;
@@ -192,7 +194,13 @@ async function newTabJoinsAnchorGroup(): Promise<void> {
   const sideTerminal = paneWithId(side);
   assert.ok(sideTerminal);
   const groups = vscode.window.tabGroups.all.length;
-  const created = await vshell(caller, `pane new --pane ${String(side)}`, 'new-in-side');
+  const directory = scratchFile('side directory');
+  mkdirSync(directory);
+  sideTerminal.sendText(`cd '${directory}'`);
+  const output = scratchFile('new-command.txt');
+  const created = await vshell(caller, `pane new --pane ${String(side)} --command "pwd > '${output}'"`, 'new-in-side');
+  await waitFor(() => existsSync(output) && readFileSync(output, 'utf8').endsWith('\n'), 'the command to run in the new tab');
+  assert.equal(readFileSync(output, 'utf8').trim(), directory, 'the new tab starts in the directory of its anchor');
   const createdTerminal = paneWithId(created);
   assert.ok(createdTerminal);
   assert.equal(vscode.window.tabGroups.all.length, groups, 'no group was added');
@@ -216,7 +224,95 @@ async function newTabNextToPanelPaneOpensInPanel(): Promise<void> {
   assertCallerFocused(caller, 'pane new in the panel');
 }
 
+async function failedSplitLeavesLayoutAsItWas(): Promise<void> {
+  await resetEditorArea();
+  const caller = await openCaller();
+  const api = await vshellApi();
+  const launcher = String(api.relayTerminalOptions().shellArgs?.[0]);
+  const original = readFileSync(launcher, 'utf8');
+  const layoutBefore = vscode.window.tabGroups.all.map((group) => group.tabs.length);
+  writeFileSync(launcher, 'setInterval(() => undefined, 1000);\n');
+  try {
+    const { status, error } = await vshellError(caller, 'pane split --direction right', 'split-timeout');
+    assert.equal(status, '1');
+    assert.equal(error.code, 'timeout', error.message);
+  } finally {
+    writeFileSync(launcher, original);
+  }
+  await waitFor(() => vscode.window.terminals.length === 1, 'the pane that never attached to close');
+  assert.deepEqual(vscode.window.tabGroups.all.map((group) => group.tabs.length), layoutBefore, 'the empty group of the failed split was closed');
+  assertCallerFocused(caller, 'a failed split');
+}
+
+const focusHoldCheckMs = 800;
+// vsc-shell numbers a terminal of another profile once the relay attach grace (2 s) has passed.
+const hostAttachGraceMs = 2500;
+
+async function panelCallerKeepsFocus(): Promise<void> {
+  await resetEditorArea();
+  const api = await vshellApi();
+  const anchor = await openTerminal({ ...api.relayTerminalOptions(), location: { viewColumn: vscode.ViewColumn.Active } });
+  const caller = await openTerminal({ ...api.relayTerminalOptions(), location: vscode.TerminalLocation.Panel });
+  caller.show(false);
+  await waitFor(() => hasPaneLabel(anchor) && hasPaneLabel(caller) && vscode.window.activeTerminal === caller, 'both panes labelled and the panel caller focused');
+  await vshell(caller, `pane split --direction right --pane ${String(paneIdOf(anchor))}`, 'panel-caller-split');
+  await vshell(caller, `pane new --pane ${String(paneIdOf(anchor))}`, 'panel-caller-new');
+  await pause(focusHoldCheckMs);
+  assert.equal(vscode.window.activeTerminal, caller, `the panel caller keeps the focus, active is "${String(vscode.window.activeTerminal?.name)}"`);
+}
+
+// The extension host runs no terminal, so a vshell it starts has no terminal among its ancestors.
+async function callerOutsideTheWindowIsRefused(): Promise<void> {
+  const api = await vshellApi();
+  const extension = vscode.extensions.getExtension('n4ndp.vsc-shell');
+  assert.ok(extension);
+  const cli = spawn(process.execPath, [join(extension.extensionPath, 'out', 'src', 'cli', 'vshell.js'), 'pane', 'new'], {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', VSHELL_SOCKET: api.socketPath },
+  });
+  let stdout = '';
+  let stderr = '';
+  cli.stdout.setEncoding('utf8').on('data', (data: string) => (stdout += data));
+  cli.stderr.setEncoding('utf8').on('data', (data: string) => (stderr += data));
+  const exitCode = await new Promise<number | null>((resolve) => cli.once('exit', resolve));
+  assert.equal(exitCode, 1);
+  assert.equal(stdout, '');
+  assert.deepEqual(JSON.parse(stderr), { error: { code: 'unknown_caller', message: 'vshell is not running in a terminal of this VS Code window' } });
+}
+
+async function anchorWithSharedLabelIsRefused(): Promise<void> {
+  await resetEditorArea();
+  const caller = await openCaller();
+  const twins = [1, 2].map(() => vscode.window.createTerminal({ shellPath: '/bin/sh', location: { viewColumn: vscode.ViewColumn.Active, preserveFocus: true } }));
+  // Two tabs renamed alike by hand, after vsc-shell has numbered them, share one label.
+  await pause(hostAttachGraceMs);
+  for (const twin of twins) {
+    twin.show(false);
+    await waitFor(() => activeTabLabel() === twin.name, `focus on ${nameOf(twin)}`);
+    await vscode.commands.executeCommand('workbench.action.terminal.renameWithArg', { name: 'twin' });
+    await waitFor(() => twin.name === 'twin', 'the manual rename');
+  }
+  caller.show(false);
+  await waitFor(() => activeTabLabel() === caller.name, 'focus back on the caller');
+  const { stdout } = await runInTerminal(caller, 'vshell pane list', 'twins-list');
+  const twin = (JSON.parse(stdout) as { panes: ListedPane[] }).panes.find((pane) => pane.label === 'twin');
+  assert.ok(twin, `a pane labelled "twin" in ${stdout}`);
+  assert.equal(twin.location, 'unknown');
+  const layoutBefore = vscode.window.tabGroups.all.map((group) => group.tabs.length);
+  assert.deepEqual(await vshellError(caller, `pane split --direction down --pane ${String(twin.id)}`, 'split-twin'), {
+    status: '1',
+    error: { code: 'anchor_not_found', message: `pane ${String(twin.id)} cannot be found among the tabs: another tab is also labelled "twin"` },
+  });
+  assert.deepEqual(vscode.window.tabGroups.all.map((group) => group.tabs.length), layoutBefore);
+  twins.forEach((terminal) => {
+    terminal.dispose();
+  });
+}
+
 export const splitScenarios = {
+  failedSplitLeavesLayoutAsItWas,
+  panelCallerKeepsFocus,
+  callerOutsideTheWindowIsRefused,
+  anchorWithSharedLabelIsRefused,
   splitsInFourDirections,
   splitRunsCommandInAnchorDirectory,
   concurrentSplitsBothLand,

@@ -20,8 +20,16 @@ async function runAll(entries: readonly (readonly [string, Scenario])[]): Promis
   return outcomes;
 }
 
+// VSHELL_E2E_ONLY=name,name runs only those scenarios and skips the reload, for working on one scenario.
+function selectedScenarios(only: string): (readonly [string, Scenario])[] {
+  const names = only.split(',');
+  return Object.entries(scenarios).filter(([name]) => names.includes(name));
+}
+
 // A window reload restarts the extension host; the marker carries the first half of the results across it.
 export async function runSuite(): Promise<Outcome[] | 'reloading'> {
+  const only = process.env['VSHELL_E2E_ONLY'];
+  if (only !== undefined && only !== '') return runAll(selectedScenarios(only));
   const reloadMarker = scratchFile('reload-marker.json');
   if (!existsSync(reloadMarker)) {
     writeFileSync(reloadMarker, JSON.stringify(await runAll(Object.entries(scenarios))));

@@ -5,7 +5,8 @@ import * as vscode from 'vscode';
 import type { VshellApi } from '../../src/extension/activate';
 
 const pollIntervalMs = 50;
-export const timeoutMs = 10000;
+// Long enough for a refused split, which waits for the extension's own 15 s timeout.
+export const timeoutMs = 25000;
 
 export const pause = (milliseconds: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
