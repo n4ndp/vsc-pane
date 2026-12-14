@@ -3,8 +3,60 @@ import { describe, it } from 'node:test';
 import { encodeError, encodeResult, parseRequest } from '../../src/domain/protocol';
 
 describe('parseRequest', () => {
-  it('accepts a host attach with its process id', () => {
-    assert.deepEqual(parseRequest('{"method":"host.attach","hostPid":42}'), { method: 'host.attach', hostPid: 42 });
+  it('accepts a host attach with its process id and its inner shell', () => {
+    assert.deepEqual(parseRequest('{"method":"host.attach","hostPid":42,"shellPid":43}'), { method: 'host.attach', hostPid: 42, shellPid: 43 });
+  });
+
+  it('accepts a host attach from a relay that does not report its shell', () => {
+    assert.deepEqual(parseRequest('{"method":"host.attach","hostPid":42}'), { method: 'host.attach', hostPid: 42, shellPid: undefined });
+  });
+
+  it('rejects a host attach whose shell is not a positive integer', () => {
+    assert.deepEqual(parseRequest('{"method":"host.attach","hostPid":42,"shellPid":0}'), { error: { code: 'bad_request', message: 'shellPid must be a positive integer' } });
+  });
+
+  it('accepts a split with its direction, anchor and command', () => {
+    assert.deepEqual(parseRequest('{"method":"pane.split","ancestorPids":[7,1],"direction":"up","pane":3,"command":"npm test"}'), {
+      method: 'pane.split',
+      ancestorPids: [7, 1],
+      direction: 'up',
+      pane: 3,
+      command: 'npm test',
+    });
+  });
+
+  it('accepts a split next to the caller without a command', () => {
+    assert.deepEqual(parseRequest('{"method":"pane.split","ancestorPids":[7],"direction":"left"}'), {
+      method: 'pane.split',
+      ancestorPids: [7],
+      direction: 'left',
+      pane: undefined,
+      command: undefined,
+    });
+  });
+
+  it('rejects a split without a known direction', () => {
+    const expected = { error: { code: 'bad_request', message: 'direction must be one of left, right, up, down' } };
+    assert.deepEqual(parseRequest('{"method":"pane.split","ancestorPids":[7],"direction":"diagonal"}'), expected);
+    assert.deepEqual(parseRequest('{"method":"pane.split","ancestorPids":[7]}'), expected);
+  });
+
+  it('accepts a new tab with its anchor and command', () => {
+    assert.deepEqual(parseRequest('{"method":"pane.new","ancestorPids":[7],"pane":2,"command":"ls"}'), { method: 'pane.new', ancestorPids: [7], pane: 2, command: 'ls' });
+  });
+
+  it('rejects pane requests without the caller ancestry', () => {
+    const expected = { error: { code: 'bad_request', message: 'ancestorPids must be a list of positive integers' } };
+    assert.deepEqual(parseRequest('{"method":"pane.new"}'), expected);
+    assert.deepEqual(parseRequest('{"method":"pane.new","ancestorPids":[7,"8"]}'), expected);
+  });
+
+  it('rejects an anchor that is not a pane id', () => {
+    assert.deepEqual(parseRequest('{"method":"pane.new","ancestorPids":[7],"pane":"2"}'), { error: { code: 'bad_request', message: 'pane must be a positive integer' } });
+  });
+
+  it('rejects a command that is not text', () => {
+    assert.deepEqual(parseRequest('{"method":"pane.new","ancestorPids":[7],"command":5}'), { error: { code: 'bad_request', message: 'command must be a string' } });
   });
 
   it('accepts a pane list request', () => {
