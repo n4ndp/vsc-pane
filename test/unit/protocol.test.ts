@@ -4,11 +4,35 @@ import { encodeError, encodeResult, parseRequest } from '../../src/domain/protoc
 
 describe('parseRequest', () => {
   it('accepts a host attach with its process id and its inner shell', () => {
-    assert.deepEqual(parseRequest('{"method":"host.attach","hostPid":42,"shellPid":43}'), { method: 'host.attach', hostPid: 42, shellPid: 43 });
+    assert.deepEqual(parseRequest('{"method":"host.attach","hostPid":42,"shellPid":43}'), { method: 'host.attach', hostPid: 42, shellPid: 43, screen: undefined });
+  });
+
+  it('accepts a host attach with the size and snapshot of its screen', () => {
+    assert.deepEqual(parseRequest('{"method":"host.attach","hostPid":42,"shellPid":43,"columns":80,"rows":24,"snapshot":"$ ls"}'), {
+      method: 'host.attach',
+      hostPid: 42,
+      shellPid: 43,
+      screen: { columns: 80, rows: 24, snapshot: '$ ls' },
+    });
+  });
+
+  it('rejects a host snapshot without the size of its screen', () => {
+    assert.deepEqual(parseRequest('{"method":"host.attach","hostPid":42,"rows":24,"snapshot":""}'), { error: { code: 'bad_request', message: 'columns must be a positive integer' } });
+    assert.deepEqual(parseRequest('{"method":"host.attach","hostPid":42,"columns":80,"rows":24,"snapshot":7}'), { error: { code: 'bad_request', message: 'snapshot must be a string' } });
+  });
+
+  it('accepts host output and resize notifications', () => {
+    assert.deepEqual(parseRequest('{"method":"host.output","data":"\\u001b[31mred"}'), { method: 'host.output', data: '\u001b[31mred' });
+    assert.deepEqual(parseRequest('{"method":"host.resize","columns":100,"rows":30}'), { method: 'host.resize', columns: 100, rows: 30 });
+  });
+
+  it('rejects host output without its data and a resize without its size', () => {
+    assert.deepEqual(parseRequest('{"method":"host.output"}'), { error: { code: 'bad_request', message: 'data must be a string' } });
+    assert.deepEqual(parseRequest('{"method":"host.resize","columns":100}'), { error: { code: 'bad_request', message: 'rows must be a positive integer' } });
   });
 
   it('accepts a host attach from a relay that does not report its shell', () => {
-    assert.deepEqual(parseRequest('{"method":"host.attach","hostPid":42}'), { method: 'host.attach', hostPid: 42, shellPid: undefined });
+    assert.deepEqual(parseRequest('{"method":"host.attach","hostPid":42}'), { method: 'host.attach', hostPid: 42, shellPid: undefined, screen: undefined });
   });
 
   it('rejects a host attach whose shell is not a positive integer', () => {

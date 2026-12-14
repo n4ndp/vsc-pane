@@ -1,4 +1,4 @@
-export type ErrorCode = 'bad_request' | 'unknown_method' | 'internal_error' | 'unknown_caller' | 'unknown_pane' | 'anchor_in_panel' | 'anchor_not_found' | 'timeout';
+export type ErrorCode = 'bad_request' | 'unknown_method' | 'internal_error' | 'unknown_caller' | 'unknown_pane' | 'anchor_in_panel' | 'anchor_not_found' | 'attach_conflict' | 'uncaptured' | 'timeout';
 
 export interface ProtocolError {
   readonly code: ErrorCode;
@@ -19,8 +19,25 @@ export type SplitRequest = { readonly method: 'pane.split'; readonly direction: 
 
 export type NewTabRequest = { readonly method: 'pane.new' } & PaneTarget;
 
+export interface HostScreen {
+  readonly columns: number;
+  readonly rows: number;
+  readonly snapshot: string;
+}
+
+export interface HostAttach {
+  readonly method: 'host.attach';
+  readonly hostPid: number;
+  readonly shellPid: number | undefined;
+  readonly screen: HostScreen | undefined;
+}
+
+// Notifications stream from a relay after it attaches; as in JSON-RPC, the extension never replies to them.
+export type HostNotification = { readonly method: 'host.output'; readonly data: string } | { readonly method: 'host.resize'; readonly columns: number; readonly rows: number };
+
 export type Request =
-  | { readonly method: 'host.attach'; readonly hostPid: number; readonly shellPid: number | undefined }
+  | HostAttach
+  | HostNotification
   | { readonly method: 'pane.list' }
   | SplitRequest
   | NewTabRequest;
@@ -66,6 +83,22 @@ function optionalString(message: Message, field: string): string | undefined {
   return value;
 }
 
+function requiredString(message: Message, field: string): string {
+  const value = message[field];
+  if (typeof value !== 'string') throw badRequest(`${field} must be a string`);
+  return value;
+}
+
+// Relays started before screens were mirrored attach without one.
+function hostScreen(message: Message): HostScreen | undefined {
+  if (message['snapshot'] === undefined) return undefined;
+  return { columns: positiveInteger(message, 'columns'), rows: positiveInteger(message, 'rows'), snapshot: requiredString(message, 'snapshot') };
+}
+
+function hostAttach(message: Message): HostAttach {
+  return { method: 'host.attach', hostPid: positiveInteger(message, 'hostPid'), shellPid: optionalPositiveInteger(message, 'shellPid'), screen: hostScreen(message) };
+}
+
 function paneTarget(message: Message): PaneTarget {
   const ancestorPids = message['ancestorPids'];
   if (!Array.isArray(ancestorPids) || !ancestorPids.every(isPositiveInteger)) throw badRequest('ancestorPids must be a list of positive integers');
@@ -79,7 +112,9 @@ function splitRequest(message: Message): SplitRequest {
 }
 
 const readers: Readonly<Record<string, (message: Message) => Request>> = {
-  'host.attach': (message) => ({ method: 'host.attach', hostPid: positiveInteger(message, 'hostPid'), shellPid: optionalPositiveInteger(message, 'shellPid') }),
+  'host.attach': hostAttach,
+  'host.output': (message) => ({ method: 'host.output', data: requiredString(message, 'data') }),
+  'host.resize': (message) => ({ method: 'host.resize', columns: positiveInteger(message, 'columns'), rows: positiveInteger(message, 'rows') }),
   'pane.list': () => ({ method: 'pane.list' }),
   'pane.split': splitRequest,
   'pane.new': (message) => ({ method: 'pane.new', ...paneTarget(message) }),
@@ -103,6 +138,11 @@ export function parseRequest(line: string): ParsedRequest {
   if (!isRecord(message)) return failure('bad_request', 'request must be a JSON object');
   return readRequest(message);
 }
+
+export const isNotification = (request: Request): request is HostNotification => request.method === 'host.output' || request.method === 'host.resize';
+
+// The longest line either side accepts; a relay's attach snapshot must fit in it.
+export const maxLineLength = 1024 * 1024;
 
 export const encodeResult = (result: unknown): string => `${JSON.stringify({ result })}\n`;
 

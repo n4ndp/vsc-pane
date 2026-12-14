@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { isProcessAlive } from '../../src/platform/processes';
-import { listenOnLines, privateDirectory, SocketInUseError } from '../../src/extension/line-server';
+import { listenOnLines, privateDirectory, SocketInUseError, type LineHandlers } from '../../src/extension/line-server';
 
 const scratch = mkdtempSync(join(tmpdir(), 'vsc-shell-ipc-'));
 after(() => {
@@ -39,12 +39,30 @@ async function deadProcessId(): Promise<number> {
   return child.pid ?? 0;
 }
 
+function exchange(socketPath: string, text: string, replyLines: number): Promise<string> {
+  return new Promise((resolve) => {
+    const socket = createConnection(socketPath);
+    let received = '';
+    socket.setEncoding('utf8');
+    socket.on('connect', () => socket.write(text));
+    socket.on('data', (data: string) => {
+      received += data;
+      if (received.split('\n').length > replyLines) socket.end();
+    });
+    socket.on('close', () => {
+      resolve(received);
+    });
+  });
+}
+
 async function staleSocket(socketPath: string): Promise<void> {
   const owner = spawn(process.execPath, ['-e', `require('net').createServer().listen(${JSON.stringify(socketPath)}, () => console.log('up'))`]);
   await new Promise((resolve) => owner.stdout.once('data', resolve));
   owner.kill('SIGKILL');
   await new Promise((resolve) => owner.once('exit', resolve));
 }
+
+const ignoreConnection = (): LineHandlers => ({ onLine: () => undefined, onClose: () => undefined });
 
 describe('isProcessAlive', () => {
   it('tells a running process from one that has exited', async () => {
@@ -56,9 +74,9 @@ describe('isProcessAlive', () => {
 describe('listenOnLines', () => {
   it('leaves a socket that another window is serving alone', async () => {
     const socketPath = join(scratch, 'busy', 'window.sock');
-    await listenOnLines(join(scratch, 'busy', 'first.sock'), () => undefined).then((server) => server.close());
+    await listenOnLines(join(scratch, 'busy', 'first.sock'), ignoreConnection).then((server) => server.close());
     const other = await listen(socketPath);
-    await assert.rejects(listenOnLines(socketPath, () => undefined), SocketInUseError);
+    await assert.rejects(listenOnLines(socketPath, ignoreConnection), SocketInUseError);
     assert.equal(await canConnect(socketPath), true);
     other.close();
   });
@@ -67,9 +85,40 @@ describe('listenOnLines', () => {
     const socketPath = join(scratch, 'stale', 'window.sock');
     privateDirectory(join(scratch, 'stale'));
     await staleSocket(socketPath);
-    const server = await listenOnLines(socketPath, () => undefined);
+    const server = await listenOnLines(socketPath, ignoreConnection);
     assert.equal(await canConnect(socketPath), true);
     server.close();
+  });
+});
+
+describe('connections', () => {
+  it('hands each connection its own lines and reports when it closes', async () => {
+    const socketPath = join(scratch, 'lines', 'window.sock');
+    const linesByConnection: string[][] = [];
+    let closed!: () => void;
+    const bothClosed = new Promise<void>((resolve) => {
+      let count = 0;
+      closed = () => {
+        count += 1;
+        if (count === 2) resolve();
+      };
+    });
+    const server = await listenOnLines(socketPath, (connection) => {
+      const lines: string[] = [];
+      linesByConnection.push(lines);
+      return {
+        onLine: (line) => {
+          lines.push(line);
+          connection.reply(`${line} back\n`);
+        },
+        onClose: closed,
+      };
+    });
+    const replies = await Promise.all(['first', 'second'].map((word) => exchange(socketPath, `${word}\n${word} again\n`, 2)));
+    await bothClosed;
+    server.close();
+    assert.deepEqual(replies, ['first back\nfirst again back\n', 'second back\nsecond again back\n']);
+    assert.deepEqual(linesByConnection.map((lines) => lines.join(', ')).sort(), ['first, first again', 'second, second again']);
   });
 });
 
