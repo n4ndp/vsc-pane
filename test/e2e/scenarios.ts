@@ -116,10 +116,15 @@ async function paneListDescribesPanes(): Promise<void> {
   const { stdout, status } = await runInTerminal(caller, 'vshell pane list', 'pane-list');
   assert.equal(status, '0');
   const { panes } = JSON.parse(stdout) as { panes: ListedPane[] };
-  assert.deepEqual(panes, [
-    { id: paneIdOf(caller), label: nameOf(caller), location: 'editor', column: 1, captured: true, focused: true },
-    { id: paneIdOf(other), label: nameOf(other), location: 'panel', captured: false, focused: false },
-  ]);
+  // The caller's label follows the program running in it, which is vshell itself while the list is taken.
+  assert.match(panes[0]?.label ?? '', new RegExp(`^${String(paneIdOf(caller))} · (.+ · )?vsc-shell-e2e$`));
+  assert.deepEqual(
+    panes.map((pane, index) => (index === 0 ? { ...pane, label: nameOf(caller) } : pane)),
+    [
+      { id: paneIdOf(caller), label: nameOf(caller), location: 'editor', column: 1, captured: true, focused: true },
+      { id: paneIdOf(other), label: nameOf(other), location: 'panel', captured: false, focused: false },
+    ],
+  );
 }
 
 async function unknownCommandIsAUsageError(): Promise<void> {
