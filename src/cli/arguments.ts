@@ -58,6 +58,9 @@ const defaultReadLines = 80;
 // As for other command-line tools, a dash in place of the text means standard input.
 export const standardInputText = '-';
 
+// The newline that ends piped text is dropped, so the text is typed without pressing Enter.
+export const typedText = (standardInput: string): string => standardInput.replace(/\r?\n$/, '');
+
 type CommandReader = (values: OptionValues) => CliCommand;
 
 const usage = (message: string): CliCommand => ({ error: { code: 'usage', message } });

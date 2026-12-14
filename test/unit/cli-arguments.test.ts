@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
-import { parseCommand, standardInputText } from '../../src/cli/arguments';
+import { parseCommand, standardInputText, typedText } from '../../src/cli/arguments';
 import { keyNames } from '../../src/domain/keys';
 
 describe('parseCommand', () => {
@@ -97,5 +97,26 @@ describe('parseCommand', () => {
     assert.deepEqual(parseCommand(['pane', 'send-keys']), missing);
     assert.deepEqual(parseCommand(['pane', 'send-keys', '--keys', '  ']), missing);
     assert.deepEqual(parseCommand(['pane', 'send-keys', '--keys', 'up f13']), { error: { code: 'usage', message: `unknown key "f13"; known keys: ${keyNames.join(', ')}` } });
+  });
+
+  it('rejects line counts that are not whole numbers', () => {
+    assert.deepEqual(parseCommand(['pane', 'read', '--lines', '1e2']), { error: { code: 'usage', message: '--lines takes a number of lines such as 20' } });
+    const negative = parseCommand(['pane', 'read', '--lines', '-3']);
+    assert.ok('error' in negative, JSON.stringify(negative));
+  });
+
+  it('rejects key names that only look like keys', () => {
+    for (const name of ['__proto__', 'constructor', 'ctrl+ab', 'ctrl+1', 'alt+']) {
+      assert.deepEqual(parseCommand(['pane', 'send-keys', '--keys', name]), { error: { code: 'usage', message: `unknown key "${name}"; known keys: ${keyNames.join(', ')}` } }, name);
+    }
+  });
+});
+
+describe('typedText', () => {
+  it('drops the one newline that ends piped text, in either line ending', () => {
+    assert.equal(typedText('git status\n'), 'git status');
+    assert.equal(typedText('git status\r\n'), 'git status');
+    assert.equal(typedText('first\nsecond\n\n'), 'first\nsecond\n');
+    assert.equal(typedText('no newline'), 'no newline');
   });
 });
