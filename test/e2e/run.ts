@@ -84,6 +84,14 @@ async function waitForResults(resultsPath: string, code: ChildProcess, timeoutMs
   return JSON.parse(readFileSync(resultsPath, 'utf8')) as Outcome[];
 }
 
+// VS Code keeps writing logs while it shuts down, so the scratch directory is removed only after it exits.
+async function stopCode(code: ChildProcess): Promise<void> {
+  if (code.exitCode !== null) return;
+  const exited = new Promise((done) => code.once('exit', done));
+  code.kill();
+  await exited;
+}
+
 function report(profile: ProfileName, outcomes: readonly Outcome[]): boolean {
   outcomes.forEach(({ name, error }) => {
     console.log(`[${profile}] ${error === undefined ? 'PASS' : 'FAIL'} ${name}${error === undefined ? '' : `\n${error}`}`);
@@ -98,8 +106,8 @@ async function runProfile(profile: ProfileName, settings: RunSettings): Promise<
   console.log(`[${profile}] scratch ${scratch}`);
   const code = spawn(settings.codeExecutable, args, { env: profileEnvironment(profile, scratch, process.env), stdio: 'ignore' });
   const passed = report(profile, await waitForResults(join(scratch, 'results.json'), code, settings.timeoutMs));
-  code.kill();
-  if (passed && !settings.keepScratch) rmSync(scratch, { recursive: true, force: true });
+  await stopCode(code);
+  if (passed && !settings.keepScratch) rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
   return passed;
 }
 

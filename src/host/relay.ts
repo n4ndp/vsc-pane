@@ -72,8 +72,10 @@ function innerEnvironment(env: NodeJS.ProcessEnv): Record<string, string> {
 
 function relayBytes(shell: IPty, state: RelayState, home: string): void {
   process.stdin.setRawMode(true);
-  process.stdin.on('data', (data: Buffer) => {
-    shell.write(data.toString('utf8'));
+  // setEncoding keeps a character whose bytes arrive in two chunks whole.
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', (data: string) => {
+    shell.write(data);
   });
   shell.onData((chunk) => {
     const { visible, titles, pending } = filterTitles(state.pending, chunk);

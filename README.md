@@ -60,6 +60,7 @@ Errors go to stderr as `{"error":{"code":"...","message":"..."}}`; usage errors 
 npm install
 npm run lint
 npm run test:unit
+npm run test:integration  # the relay in a real PTY
 npm run test:e2e          # both shell profiles; or: npm run test:e2e -- user | clean
 ```
 

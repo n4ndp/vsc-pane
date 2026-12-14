@@ -20,6 +20,7 @@ const titleRoom = `--title-room=${'.'.repeat(160)}`;
 const relayEnvironment = { ELECTRON_RUN_AS_NODE: '1' };
 
 const platformKey = (platform: NodeJS.Platform): string => ({ darwin: 'osx', win32: 'windows' })[platform as string] ?? 'linux';
+const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
 const terminalSettings = (): vscode.WorkspaceConfiguration => vscode.workspace.getConfiguration('terminal.integrated');
 
 // Settings point at this stable file, so an extension update only rewrites the file instead of the user's settings.
@@ -35,7 +36,7 @@ export function writeCliLauncher(storageDir: string, executable: string, cliEntr
   const binDir = join(storageDir, 'bin');
   mkdirSync(binDir, { recursive: true });
   const script = join(binDir, 'vshell');
-  writeFileSync(script, `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec ${JSON.stringify(executable)} ${JSON.stringify(cliEntry)} "$@"\n`);
+  writeFileSync(script, `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec ${shellQuote(executable)} ${shellQuote(cliEntry)} "$@"\n`);
   chmodSync(script, 0o755);
   return binDir;
 }

@@ -22,7 +22,7 @@ const failure = (code: ErrorCode, message: string): ParsedRequest => ({ error: {
 
 function parseHostAttach(message: Readonly<Record<string, unknown>>): ParsedRequest {
   const hostPid = message['hostPid'];
-  if (typeof hostPid !== 'number' || !Number.isInteger(hostPid) || hostPid <= 0) return failure('bad_request', 'hostPid must be a positive integer');
+  if (typeof hostPid !== 'number' || !Number.isSafeInteger(hostPid) || hostPid <= 0) return failure('bad_request', 'hostPid must be a positive integer');
   return { method: 'host.attach', hostPid };
 }
 

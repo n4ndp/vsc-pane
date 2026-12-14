@@ -21,6 +21,7 @@ describe('parseRequest', () => {
 
   it('rejects a host attach without a positive integer process id', () => {
     assert.deepEqual(parseRequest('{"method":"host.attach","hostPid":"42"}'), { error: { code: 'bad_request', message: 'hostPid must be a positive integer' } });
+    assert.deepEqual(parseRequest('{"method":"host.attach","hostPid":99999999999999999999}'), { error: { code: 'bad_request', message: 'hostPid must be a positive integer' } });
   });
 });
 

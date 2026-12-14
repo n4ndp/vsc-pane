@@ -31,7 +31,8 @@
     "build": "tsc -p .",
     "lint": "eslint .",
     "test:unit": "npm run build && node --test 'out/test/unit/**/*.test.js'",
-    "test:e2e": "npm run build && node out/test/e2e/run.js"
+    "test:e2e": "npm run build && node out/test/e2e/run.js",
+    "test:integration": "npm run build && node --test 'out/test/integration/**/*.test.js'"
   },
   "dependencies": {
     "node-pty": "1.1.0"
