@@ -1,0 +1,57 @@
+import { createConnection } from 'node:net';
+import { helpText, parseCommand } from './arguments';
+
+const usageExitCode = 2;
+const failureExitCode = 1;
+
+function fail(code: string, message: string, exitCode: number): void {
+  process.stderr.write(`${JSON.stringify({ error: { code, message } })}\n`);
+  process.exitCode = exitCode;
+}
+
+// Prints the extension's reply as is: a result goes to stdout, an error envelope to stderr.
+function printReply(line: string): void {
+  const reply = JSON.parse(line) as { result?: unknown; error?: { code: string; message: string } };
+  if (reply.error !== undefined) {
+    fail(reply.error.code, reply.error.message, failureExitCode);
+    return;
+  }
+  process.stdout.write(`${JSON.stringify(reply.result, null, 2)}\n`);
+}
+
+function request(socketPath: string, method: string): void {
+  const socket = createConnection(socketPath);
+  let buffered = '';
+  socket.setEncoding('utf8');
+  socket.on('connect', () => socket.write(`${JSON.stringify({ method })}\n`));
+  socket.on('data', (data: string) => {
+    buffered += data;
+    const end = buffered.indexOf('\n');
+    if (end === -1) return;
+    printReply(buffered.slice(0, end));
+    socket.end();
+  });
+  socket.on('error', (error) => {
+    fail('not_connected', `cannot reach the vsc-shell extension at ${socketPath}: ${error.message}`, failureExitCode);
+  });
+}
+
+function main(argv: readonly string[], env: NodeJS.ProcessEnv): void {
+  const command = parseCommand(argv);
+  if ('help' in command) {
+    process.stdout.write(helpText);
+    return;
+  }
+  if ('error' in command) {
+    fail(command.error.code, command.error.message, usageExitCode);
+    return;
+  }
+  const socketPath = env['VSHELL_SOCKET'];
+  if (socketPath === undefined || socketPath === '') {
+    fail('no_socket', 'VSHELL_SOCKET is not set; run vshell inside a terminal of a VS Code window with vsc-shell active', failureExitCode);
+    return;
+  }
+  request(socketPath, command.method);
+}
+
+main(process.argv.slice(2), process.env);

@@ -1,5 +1,6 @@
 import type * as vscode from 'vscode';
 import { assignPaneId, emptyPaneIds, releasePaneId, type PaneIdState } from '../domain/pane-ids';
+import type { PaneIdentity } from '../domain/pane-list';
 
 const paneIdsKey = 'vsc-shell.paneIds';
 
@@ -8,6 +9,7 @@ export interface PaneRegistry {
   attachOtherProcess(processId: number): number;
   waitForHost(processId: number, timeoutMs: number): Promise<boolean>;
   releaseProcess(processId: number): void;
+  identityOf(processId: number): PaneIdentity | undefined;
 }
 
 const hostKey = (hostPid: number): string => `host:${String(hostPid)}`;
@@ -47,6 +49,12 @@ export function createPaneRegistry(memento: vscode.Memento): PaneRegistry {
           resolve(true);
         });
       });
+    },
+    identityOf(processId) {
+      const hostId = state.assigned[hostKey(processId)];
+      if (hostId !== undefined) return { id: hostId, captured: true };
+      const otherId = state.assigned[otherKey(processId)];
+      return otherId === undefined ? undefined : { id: otherId, captured: false };
     },
     releaseProcess(processId) {
       attachedHosts.delete(processId);
