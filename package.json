@@ -1,0 +1,36 @@
+{
+  "name": "vsc-shell",
+  "displayName": "vsc-shell",
+  "description": "Let coding agents open, split, and talk to terminals inside VS Code.",
+  "version": "0.0.1",
+  "private": true,
+  "publisher": "n4ndp",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/n4ndp/vsc-pane"
+  },
+  "engines": {
+    "vscode": "^1.150.0",
+    "node": ">=22"
+  },
+  "main": "./out/src/extension/activate.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "scripts": {
+    "build": "tsc -p .",
+    "lint": "eslint .",
+    "test:unit": "npm run build && node --test 'out/test/unit/**/*.test.js'",
+    "test:e2e": "npm run build && node out/test/e2e/run.js"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.20.8",
+    "@types/vscode": "1.150.0",
+    "@vscode/test-electron": "3.1.0",
+    "eslint": "10.17.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.75.0"
+  }
+}
