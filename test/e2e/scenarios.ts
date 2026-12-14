@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
+import { agentAfterReloadScenarios, agentReloadPreparation, agentScenarios } from './agent-scenarios';
 import { ioScenarios } from './io-scenarios';
 import { splitScenarios } from './split-scenarios';
 import { closeAllTerminals, hasPaneLabel, nameOf, openTerminal, paneIdOf, pause, runInTerminal, scratchFile, timeoutMs, vshellApi, waitFor, type ListedPane } from './support';
@@ -244,6 +245,7 @@ export const afterReloadScenarios: Readonly<Record<string, Scenario>> = {
   labelsStayLiveAfterReload,
   everyTerminalIsListedAfterReload,
   newPaneAfterReloadGetsNewId,
+  ...agentAfterReloadScenarios,
 };
 
 export const scenarios: Readonly<Record<string, Scenario>> = {
@@ -260,5 +262,7 @@ export const scenarios: Readonly<Record<string, Scenario>> = {
   unknownCommandIsAUsageError,
   ...splitScenarios,
   ...ioScenarios,
+  ...agentScenarios,
   prepareReload,
+  ...agentReloadPreparation,
 };
