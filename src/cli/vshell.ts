@@ -1,5 +1,6 @@
 import { createConnection } from 'node:net';
-import { helpText, parseCommand } from './arguments';
+import { ancestorPids } from '../platform/processes';
+import { helpText, parseCommand, type CliRequest } from './arguments';
 
 const usageExitCode = 2;
 const failureExitCode = 1;
@@ -19,12 +20,12 @@ function printReply(line: string): void {
   process.stdout.write(`${JSON.stringify(reply.result, null, 2)}\n`);
 }
 
-function request(socketPath: string, method: string): void {
+function request(socketPath: string, payload: CliRequest & { readonly ancestorPids: readonly number[] }): void {
   const socket = createConnection(socketPath);
   let buffered = '';
   let answered = false;
   socket.setEncoding('utf8');
-  socket.on('connect', () => socket.write(`${JSON.stringify({ method })}\n`));
+  socket.on('connect', () => socket.write(`${JSON.stringify(payload)}\n`));
   socket.on('data', (data: string) => {
     buffered += data;
     const end = buffered.indexOf('\n');
@@ -57,7 +58,7 @@ function main(argv: readonly string[], env: NodeJS.ProcessEnv): void {
     fail('no_socket', 'VSHELL_SOCKET is not set; run vshell inside a terminal of a VS Code window with vsc-shell active', failureExitCode);
     return;
   }
-  request(socketPath, command.method);
+  request(socketPath, { ...command, ancestorPids: ancestorPids(process.pid) });
 }
 
 main(process.argv.slice(2), process.env);

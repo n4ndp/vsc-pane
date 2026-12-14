@@ -8,7 +8,7 @@ import { describePanes } from '../domain/pane-list';
 import { encodeError, encodeResult, parseRequest } from '../domain/protocol';
 import { listenOnLines, SocketInUseError, type LineHandler } from './line-server';
 import { createPaneRegistry, type PaneRegistry } from './panes';
-import { isProcessAlive } from './processes';
+import { isProcessAlive } from '../platform/processes';
 import { confirmDefaultProfile, installDefaultProfile, refreshInstalledProfile, relayTerminalOptions, writeCliLauncher, writeLauncher, type RelayLaunch } from './relay-launch';
 
 export interface VshellApi {

@@ -5,7 +5,7 @@ import { createConnection, createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { isProcessAlive } from '../../src/extension/processes';
+import { isProcessAlive } from '../../src/platform/processes';
 import { listenOnLines, privateDirectory, SocketInUseError } from '../../src/extension/line-server';
 
 const scratch = mkdtempSync(join(tmpdir(), 'vsc-shell-ipc-'));
