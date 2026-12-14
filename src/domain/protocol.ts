@@ -1,6 +1,19 @@
 import { isKnownKey, unknownKeyMessage } from './keys';
 
-export type ErrorCode = 'bad_request' | 'unknown_method' | 'internal_error' | 'unknown_caller' | 'unknown_pane' | 'anchor_in_panel' | 'anchor_not_found' | 'attach_conflict' | 'uncaptured' | 'timeout';
+export type ErrorCode =
+  | 'bad_request'
+  | 'unknown_method'
+  | 'internal_error'
+  | 'unknown_caller'
+  | 'unknown_pane'
+  | 'anchor_in_panel'
+  | 'anchor_not_found'
+  | 'attach_conflict'
+  | 'uncaptured'
+  | 'timeout'
+  | 'agent_exited'
+  | 'pane_closed'
+  | 'cancelled';
 
 export interface ProtocolError {
   readonly code: ErrorCode;
@@ -12,6 +25,13 @@ export const directions = ['left', 'right', 'up', 'down'] as const;
 export type Direction = (typeof directions)[number];
 
 export const readSources = ['recent', 'visible'] as const;
+
+export const waitStates = ['idle', 'working', 'blocked'] as const;
+
+export type WaitState = (typeof waitStates)[number];
+
+// setTimeout fires at once for longer delays.
+export const maxTimeoutMs = 2 ** 31 - 1;
 
 export interface PaneAddress {
   readonly ancestorPids: readonly number[];
@@ -29,6 +49,15 @@ export type ReadRequest = { readonly method: 'pane.read' } & PaneAddress & ReadS
 export type SendTextRequest = { readonly method: 'pane.send-text'; readonly text: string } & PaneAddress;
 
 export type SendKeysRequest = { readonly method: 'pane.send-keys'; readonly keys: readonly string[] } & PaneAddress;
+
+export type StateRequest = { readonly method: 'pane.state' } & PaneAddress;
+
+export interface WaitCondition {
+  readonly until: readonly WaitState[];
+  readonly timeoutMs: number | undefined;
+}
+
+export type WaitRequest = { readonly method: 'pane.wait' } & PaneAddress & WaitCondition;
 
 export type SplitRequest = { readonly method: 'pane.split'; readonly direction: Direction } & PaneTarget;
 
@@ -58,7 +87,9 @@ export type Request =
   | NewTabRequest
   | ReadRequest
   | SendTextRequest
-  | SendKeysRequest;
+  | SendKeysRequest
+  | StateRequest
+  | WaitRequest;
 
 export type ParsedRequest = Request | { readonly error: ProtocolError };
 
@@ -147,6 +178,16 @@ function readSource(message: Message): ReadSource {
   return { source };
 }
 
+export const isWaitState = (value: unknown): value is WaitState => waitStates.some((state) => state === value);
+
+function waitCondition(message: Message): WaitCondition {
+  const until = message['until'];
+  if (!Array.isArray(until) || until.length === 0 || !until.every(isWaitState)) throw badRequest(`until must be a non-empty list of ${waitStates.join(', ')}`);
+  const timeoutMs = optionalPositiveInteger(message, 'timeoutMs');
+  if (timeoutMs !== undefined && timeoutMs > maxTimeoutMs) throw badRequest(`timeoutMs must be at most ${String(maxTimeoutMs)}`);
+  return { until, timeoutMs };
+}
+
 function splitRequest(message: Message): SplitRequest {
   const direction = message['direction'];
   if (!isDirection(direction)) throw badRequest(`direction must be one of ${directions.join(', ')}`);
@@ -163,6 +204,8 @@ const readers: Readonly<Record<string, (message: Message) => Request>> = {
   'pane.read': (message) => ({ method: 'pane.read', ...paneAddress(message), ...readSource(message) }),
   'pane.send-text': (message) => ({ method: 'pane.send-text', ...paneAddress(message), text: nonEmptyText(message) }),
   'pane.send-keys': (message) => ({ method: 'pane.send-keys', ...paneAddress(message), keys: keyList(message) }),
+  'pane.state': (message) => ({ method: 'pane.state', ...paneAddress(message) }),
+  'pane.wait': (message) => ({ method: 'pane.wait', ...paneAddress(message), ...waitCondition(message) }),
 };
 
 function readRequest(message: Message): ParsedRequest {

@@ -1,0 +1,102 @@
+import type { AgentState, Classification } from './detection';
+
+export interface AgentReading {
+  readonly agent: string | null;
+  readonly state: AgentState;
+  readonly rule: string;
+}
+
+interface PendingIdle {
+  readonly since: number;
+  confirmations: number;
+}
+
+// What the tracker remembers about the agent of one pane between evaluations.
+export interface AgentTrack {
+  agent: string | undefined;
+  agentSince: number;
+  misses: number;
+  pendingIdle: PendingIdle | undefined;
+}
+
+// Herdr's timings (src/pane.rs and src/pane/agent_detection.rs).
+export const startupGraceMs = 3000;
+const agentMissConfirmations = 6;
+const idleHoldConfirmations = 3;
+const idleHoldCapMs = 700;
+
+export const noAgent: AgentReading = { agent: null, state: 'unknown', rule: 'no_agent' };
+
+export const newTrack = (now: number): AgentTrack => ({ agent: undefined, agentSince: now, misses: 0, pendingIdle: undefined });
+
+export interface AgentProbe {
+  readonly agent: string | undefined;
+  readonly shellExited: boolean;
+}
+
+// Answers whether the agent changed, so the caller drops the title and progress the previous program reported.
+// A brief change of the foreground job is not an exit: the agent is gone after consecutive misses or with the shell.
+export function trackAgent(track: AgentTrack, probe: AgentProbe, now: number): boolean {
+  if (probe.agent !== undefined) {
+    track.misses = 0;
+    if (probe.agent === track.agent) return false;
+    Object.assign(track, { agent: probe.agent, agentSince: now, pendingIdle: undefined });
+    return true;
+  }
+  if (track.agent === undefined) return false;
+  track.misses += 1;
+  if (!probe.shellExited && track.misses < agentMissConfirmations) return false;
+  Object.assign(track, { agent: undefined, agentSince: now, misses: 0, pendingIdle: undefined });
+  return true;
+}
+
+// One evaluation of a pane: what is tracked, the state last published, and the time it happens at.
+export interface Evaluation {
+  readonly track: AgentTrack;
+  readonly published: AgentReading;
+  readonly now: number;
+}
+
+const isWorkingToPlainIdle = ({ track, published }: Evaluation, next: Classification): boolean =>
+  published.agent === track.agent && published.state === 'working' && next.state === 'idle' && !next.visibleIdle && !next.visibleBlocker;
+
+// Herdr's should_hold_working_to_idle: a working agent that shows plain idle is held from the first sighting until
+// three more evaluations or 700 ms, so a pause between two outputs of one turn does not read as the turn's end.
+function holdsIdle(evaluation: Evaluation, next: Classification): boolean {
+  const { track, now } = evaluation;
+  const pending = track.pendingIdle;
+  if (!isWorkingToPlainIdle(evaluation, next)) {
+    track.pendingIdle = undefined;
+    return false;
+  }
+  if (pending === undefined) {
+    track.pendingIdle = { since: now, confirmations: 0 };
+    return true;
+  }
+  pending.confirmations += 1;
+  if (now - pending.since < idleHoldCapMs && pending.confirmations < idleHoldConfirmations) return true;
+  track.pendingIdle = undefined;
+  return false;
+}
+
+// Nothing is classified while a new agent starts, because its screen may still show the previous program.
+export function readAgent(evaluation: Evaluation, classification: (agent: string) => Classification): AgentReading {
+  const { track, published, now } = evaluation;
+  const agent = track.agent;
+  if (agent === undefined) return noAgent;
+  if (now - track.agentSince < startupGraceMs) {
+    track.pendingIdle = undefined;
+    return { agent, state: 'unknown', rule: 'startup_grace' };
+  }
+  const next = classification(agent);
+  if (next.skipStateUpdate) {
+    track.pendingIdle = undefined;
+    return published.agent === agent ? published : { agent, state: 'unknown', rule: next.rule };
+  }
+  return holdsIdle(evaluation, next) ? published : { agent, state: next.state, rule: next.rule };
+}
+
+// Whether the next tick must evaluate even if the screen did not change: a held idle, a pending miss, the startup grace
+// and its end all depend on time passing.
+export const evaluatesEveryTick = ({ track, published, now }: Evaluation): boolean =>
+  track.pendingIdle !== undefined || track.misses > 0 || published.rule === 'startup_grace' || (track.agent !== undefined && now - track.agentSince < startupGraceMs);

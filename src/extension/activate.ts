@@ -8,9 +8,13 @@ import { describePanes } from '../domain/pane-list';
 import { encodeError, encodeResult, isNotification, parseRequest, ProtocolFailure, type HostAttach, type HostNotification, type ProtocolError, type Request } from '../domain/protocol';
 import { listenOnLines, SocketInUseError, type ConnectionHandler, type LineConnection } from './line-server';
 import { createPaneRegistry, type PaneRegistry } from './panes';
-import { createPaneIo, type PaneIo } from './pane-io';
+import { createPaneIo, type PaneIo, type PaneIoOptions } from './pane-io';
+import { createPaneAgents, type PaneAgents } from './pane-agents';
+import { createAgentStates, type AgentStates } from './agents';
+import { agentNaming } from '../domain/agent-process';
+import { bundledManifests } from '../domain/manifests/bundled';
 import { createScreenRegistry, type ScreenRegistry } from './screens';
-import { isProcessAlive } from '../platform/processes';
+import { isProcessAlive, realPath } from '../platform/processes';
 import { editorTabs, processTerminals } from './terminals';
 import { createWorkbench, type Workbench } from './workbench';
 import { confirmDefaultProfile, installDefaultProfile, refreshInstalledProfile, relayTerminalOptions, writeCliLauncher, writeLauncher, type RelayLaunch } from './relay-launch';
@@ -58,6 +62,7 @@ interface Services {
   readonly screens: ScreenRegistry;
   readonly workbench: Workbench;
   readonly paneIo: PaneIo;
+  readonly paneAgents: PaneAgents;
 }
 
 type Answerable = Exclude<Request, HostNotification>;
@@ -68,22 +73,43 @@ function attachHost(request: HostAttach, connection: LineConnection, { panes, sc
   return { paneId: panes.attachHost(request.hostPid, request.shellPid) };
 }
 
-async function respond(request: Answerable, connection: LineConnection, services: Services): Promise<unknown> {
+// What a request needs besides itself: the connection it came on, and a signal that fires when that connection closes.
+interface RequestContext {
+  readonly connection: LineConnection;
+  readonly services: Services;
+  readonly signal: AbortSignal;
+}
+
+type PaneRequest = Extract<Answerable, { readonly method: 'pane.read' | 'pane.send-text' | 'pane.send-keys' | 'pane.state' | 'pane.wait' }>;
+
+// Requests about one pane's screen, input and agent; they leave the layout alone.
+function respondForPane(request: PaneRequest, { services, signal }: RequestContext): Promise<unknown> {
   switch (request.method) {
-    case 'host.attach':
-      return attachHost(request, connection, services);
-    case 'pane.list':
-      return { panes: await listPanes(services.panes) };
-    case 'pane.split':
-      return services.workbench.split(request);
-    case 'pane.new':
-      return services.workbench.newTab(request);
     case 'pane.read':
       return services.paneIo.read(request);
     case 'pane.send-text':
       return services.paneIo.sendText(request);
     case 'pane.send-keys':
       return services.paneIo.sendKeys(request);
+    case 'pane.state':
+      return services.paneAgents.state(request);
+    case 'pane.wait':
+      return services.paneAgents.wait(request, signal);
+  }
+}
+
+async function respond(request: Answerable, context: RequestContext): Promise<unknown> {
+  switch (request.method) {
+    case 'host.attach':
+      return attachHost(request, context.connection, context.services);
+    case 'pane.list':
+      return { panes: await listPanes(context.services.panes) };
+    case 'pane.split':
+      return context.services.workbench.split(request);
+    case 'pane.new':
+      return context.services.workbench.newTab(request);
+    default:
+      return respondForPane(request, context);
   }
 }
 
@@ -94,7 +120,8 @@ function notify(notification: HostNotification, connection: LineConnection, scre
 
 const errorOf = (error: unknown): ProtocolError => (error instanceof ProtocolFailure ? error.error : { code: 'internal_error', message: String(error) });
 
-function handleLine(line: string, connection: LineConnection, services: Services): void {
+function handleLine(line: string, context: RequestContext): void {
+  const { connection, services } = context;
   const request = parseRequest(line);
   if ('error' in request) {
     connection.reply(encodeError(request.error));
@@ -104,7 +131,7 @@ function handleLine(line: string, connection: LineConnection, services: Services
     notify(request, connection, services.screens);
     return;
   }
-  respond(request, connection, services).then(
+  respond(request, context).then(
     (result) => {
       connection.reply(encodeResult(result));
     },
@@ -114,15 +141,20 @@ function handleLine(line: string, connection: LineConnection, services: Services
   );
 }
 
+// A client that disconnects cancels what it was waiting for.
 function handleConnection(services: Services): ConnectionHandler {
-  return (connection) => ({
-    onLine: (line) => {
-      handleLine(line, connection, services);
-    },
-    onClose: () => {
-      services.screens.release(connection);
-    },
-  });
+  return (connection) => {
+    const closed = new AbortController();
+    return {
+      onLine: (line) => {
+        handleLine(line, { connection, services, signal: closed.signal });
+      },
+      onClose: () => {
+        closed.abort();
+        services.screens.release(connection);
+      },
+    };
+  };
 }
 
 async function listPanes(panes: PaneRegistry): Promise<ReturnType<typeof describePanes>> {
@@ -131,13 +163,14 @@ async function listPanes(panes: PaneRegistry): Promise<ReturnType<typeof describ
 }
 
 // A reload also closes every terminal for this extension host; those panes come back, so their ids stay taken.
-function releaseClosedPanes(panes: PaneRegistry, screens: ScreenRegistry): vscode.Disposable {
+function releaseClosedPanes(panes: PaneRegistry, screens: ScreenRegistry, agents: AgentStates): vscode.Disposable {
   return vscode.window.onDidCloseTerminal(async (terminal) => {
     if (terminal.exitStatus?.reason === vscode.TerminalExitReason.Shutdown) return;
     const processId = await terminal.processId;
     if (processId === undefined) return;
     panes.releaseProcess(processId);
     screens.forget(processId);
+    agents.forget(processId);
   });
 }
 
@@ -163,7 +196,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vshell
   const panes = createPaneRegistry(context.workspaceState, isProcessAlive);
   const screens = createScreenRegistry();
   const workbench = createWorkbench({ panes, relayOptions: () => relayTerminalOptions(launch), timeoutMs: workbenchTimeoutMs });
-  const listening = await listenForWindow(context.workspaceState, process.env, handleConnection({ panes, screens, workbench, paneIo: createPaneIo({ panes, screens, reattachMs: relayReattachMs }) }));
+  const agents = createAgentStates({ screens, shellOf: (hostPid) => panes.shellOf(hostPid), manifests: bundledManifests, naming: agentNaming(bundledManifests, realPath) });
+  const io: PaneIoOptions = { panes, screens, reattachMs: relayReattachMs };
+  const services: Services = { panes, screens, workbench, paneIo: createPaneIo(io), paneAgents: createPaneAgents(io, agents) };
+  const listening = await listenForWindow(context.workspaceState, process.env, handleConnection(services));
   const socketPath = listening.socketPath;
   server = listening.server;
   context.environmentVariableCollection.replace('VSHELL_SOCKET', socketPath);
@@ -171,7 +207,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vshell
   context.environmentVariableCollection.prepend('PATH', `${cliBin}:`);
   await refreshInstalledProfile(launch);
   context.subscriptions.push(
-    releaseClosedPanes(panes, screens),
+    releaseClosedPanes(panes, screens, agents),
+    { dispose: () => { agents.dispose(); } },
     numberTerminals(panes),
     vscode.commands.registerCommand('vsc-shell.useAsDefaultProfile', () => confirmDefaultProfile(launch)),
   );
