@@ -107,6 +107,14 @@ describe('readAgent when a full-screen agent leaves the alternate screen', () =>
     assert.equal(readAgent({ track, published: dialog, now: afterGrace + 100 }, seen('idle')), dialog);
   });
 
+  it('still reads a dialog or work the agent shows on the normal screen', () => {
+    const track = trackedAgent('agy', 0);
+    const idle: AgentReading = { agent: 'agy', state: 'idle', rule: 'default_known_agent_idle' };
+    readAgent({ track, published: noAgent, now: afterGrace }, onAlternateScreen(seen('idle', 'default_known_agent_idle')));
+    assert.deepEqual(readAgent({ track, published: idle, now: afterGrace + 100 }, seen('blocked', 'question_prompt')), { agent: 'agy', state: 'blocked', rule: 'question_prompt' });
+    assert.deepEqual(readAgent({ track, published: idle, now: afterGrace + 200 }, seen('working', 'spinner_working')), { agent: 'agy', state: 'working', rule: 'spinner_working' });
+  });
+
   it('reads the normal screen of an agent that never drew on the alternate screen', () => {
     const track = trackedAgent('claude', 0);
     assert.equal(readAgent({ track, published: working, now: afterGrace }, seen('idle', 'live_prompt_box', { visibleIdle: true })).state, 'idle');

@@ -64,8 +64,9 @@ export interface Evaluation {
   readonly now: number;
 }
 
-const isWorkingToPlainIdle = ({ track, published }: Evaluation, next: Classification): boolean =>
-  published.agent === track.agent && published.state === 'working' && next.state === 'idle' && !next.visibleIdle && !next.visibleBlocker;
+const isPlainIdle = (next: Classification): boolean => next.state === 'idle' && !next.visibleIdle && !next.visibleBlocker;
+
+const isWorkingToPlainIdle = ({ track, published }: Evaluation, next: Classification): boolean => published.agent === track.agent && published.state === 'working' && isPlainIdle(next);
 
 // Herdr's should_hold_working_to_idle: a working agent that shows plain idle is held from the first sighting until
 // three more evaluations or 700 ms, so a pause between two outputs of one turn does not read as the turn's end.
@@ -86,20 +87,23 @@ function holdsIdle(evaluation: Evaluation, next: Classification): boolean {
   return false;
 }
 
-// The screen does not show the agent while it is missing from the foreground (Herdr skips a job in the background), nor
-// once an agent that drew on the alternate screen is back on the normal one: agy leaves its alternate screen as it
-// exits and stays the foreground job a moment longer, and the normal screen holds what the shell printed before it.
-function agentOffScreen(track: AgentTrack, alternateScreen: boolean): boolean {
-  if (alternateScreen) track.drewAlternateScreen = true;
-  return track.misses > 0 || (track.drewAlternateScreen && !alternateScreen);
+// While the agent is missing from the foreground its screen may already be the shell's, so nothing is read (Herdr skips
+// a job in the background). The tracker also notes whether the agent draws on the alternate screen.
+function missingFromForeground(track: AgentTrack, view: ScreenView): boolean {
+  if (view.alternateScreen) track.drewAlternateScreen = true;
+  return track.misses > 0;
 }
+
+// agy leaves its alternate screen as it exits and stays the foreground job a moment longer, so a plain idle read on the
+// normal screen is the shell's earlier output; a dialog or work found there is still the agent's.
+const readsShellScreen = (track: AgentTrack, view: ScreenView, next: Classification): boolean => track.drewAlternateScreen && !view.alternateScreen && isPlainIdle(next);
 
 // Nothing is classified while a new agent starts either, because its screen may still show the previous program.
 export function readAgent(evaluation: Evaluation, view: ScreenView): AgentReading {
   const { track, published, now } = evaluation;
   const agent = track.agent;
   if (agent === undefined) return noAgent;
-  if (agentOffScreen(track, view.alternateScreen)) {
+  if (missingFromForeground(track, view)) {
     track.pendingIdle = undefined;
     return published;
   }
@@ -108,7 +112,7 @@ export function readAgent(evaluation: Evaluation, view: ScreenView): AgentReadin
     return { agent, state: 'unknown', rule: 'startup_grace' };
   }
   const next = view.classify(agent);
-  if (next.skipStateUpdate) {
+  if (next.skipStateUpdate || readsShellScreen(track, view, next)) {
     track.pendingIdle = undefined;
     return published.agent === agent ? published : { agent, state: 'unknown', rule: next.rule };
   }
