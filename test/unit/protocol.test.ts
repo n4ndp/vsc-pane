@@ -128,7 +128,7 @@ describe('parseRequest', () => {
 
   it('accepts a prompt with or without a wait for its answer', () => {
     assert.deepEqual(parseRequest('{"method":"pane.prompt","ancestorPids":[7],"text":"hi"}'), { method: 'pane.prompt', ancestorPids: [7], pane: undefined, text: 'hi', wait: undefined });
-    assert.deepEqual(parseRequest('{"method":"pane.prompt","ancestorPids":[7],"pane":3,"text":"hi","wait":true,"until":["idle"],"timeoutMs":9000}'), {
+    assert.deepEqual(parseRequest('{"method":"pane.prompt","ancestorPids":[7],"pane":3,"text":"hi","wait":{"until":["idle"],"timeoutMs":9000}}'), {
       method: 'pane.prompt',
       ancestorPids: [7],
       pane: 3,
@@ -137,10 +137,10 @@ describe('parseRequest', () => {
     });
   });
 
-  it('rejects a prompt without text, or with wait options but no wait', () => {
+  it('rejects a prompt without text, or with a wait that is not a wait condition', () => {
     assert.deepEqual(parseRequest('{"method":"pane.prompt","ancestorPids":[7],"text":""}'), { error: { code: 'bad_request', message: 'text must be a non-empty string' } });
-    assert.deepEqual(parseRequest('{"method":"pane.prompt","ancestorPids":[7],"text":"hi","until":["idle"]}'), { error: { code: 'bad_request', message: 'until and timeoutMs need wait' } });
-    assert.deepEqual(parseRequest('{"method":"pane.prompt","ancestorPids":[7],"text":"hi","wait":"yes"}'), { error: { code: 'bad_request', message: 'wait must be a boolean' } });
+    assert.deepEqual(parseRequest('{"method":"pane.prompt","ancestorPids":[7],"text":"hi","wait":true}'), { error: { code: 'bad_request', message: 'wait must be an object with until and timeoutMs' } });
+    assert.deepEqual(parseRequest('{"method":"pane.prompt","ancestorPids":[7],"text":"hi","wait":{"until":["unknown"]}}'), { error: { code: 'bad_request', message: 'until must be a non-empty list of idle, working, blocked' } });
   });
 
   it('accepts a pane list request', () => {
