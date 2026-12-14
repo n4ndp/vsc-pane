@@ -2,7 +2,8 @@ import { strict as assert } from 'node:assert';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
-import { closeAllTerminals, nameOf, openTerminal, pause, scratchFile, timeoutMs, vshellApi, waitFor } from './support';
+import { splitScenarios } from './split-scenarios';
+import { closeAllTerminals, hasPaneLabel, nameOf, openTerminal, paneIdOf, pause, runInTerminal, scratchFile, timeoutMs, vshellApi, waitFor, type ListedPane } from './support';
 
 const editor = { viewColumn: vscode.ViewColumn.Active };
 
@@ -82,24 +83,6 @@ async function userOpenedTerminalIsRelayed(): Promise<void> {
 
 export type Scenario = () => Promise<void>;
 
-interface ListedPane {
-  readonly id: number;
-  readonly label: string;
-  readonly location: string;
-  readonly column?: number;
-  readonly captured: boolean;
-  readonly focused: boolean;
-}
-
-async function runInTerminal(terminal: vscode.Terminal, command: string, outputName: string): Promise<{ stdout: string; stderr: string; status: string }> {
-  const stdout = scratchFile(`${outputName}.out`);
-  const stderr = scratchFile(`${outputName}.err`);
-  const status = scratchFile(`${outputName}.status`);
-  terminal.sendText(`${command} > '${stdout}' 2> '${stderr}'; echo $? > '${status}'`);
-  await waitFor(() => existsSync(status) && readFileSync(status, 'utf8').endsWith('\n'), `"${command}" to finish`);
-  return { stdout: readFileSync(stdout, 'utf8'), stderr: readFileSync(stderr, 'utf8'), status: readFileSync(status, 'utf8').trim() };
-}
-
 // Terminals without a relay are numbered once the host attach grace has passed, so the list is polled.
 async function listUntilEveryTerminalIsNumbered(caller: vscode.Terminal, outputName: string): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -148,9 +131,6 @@ async function unknownCommandIsAUsageError(): Promise<void> {
   assert.equal(stdout, '');
   assert.deepEqual(JSON.parse(stderr), { error: { code: 'usage', message: 'unknown command "pane explode"; run "vshell --help"' } });
 }
-
-const paneIdOf = (terminal: vscode.Terminal): number => Number(/^(\d+)( · |$)/.exec(nameOf(terminal))?.[1] ?? Number.NaN);
-const hasPaneLabel = (terminal: vscode.Terminal): boolean => /^\d+ · /.test(nameOf(terminal));
 
 async function openFromDefaultProfile(): Promise<vscode.Terminal> {
   const opened = new Promise<vscode.Terminal>((resolve) => {
@@ -257,5 +237,6 @@ export const scenarios: Readonly<Record<string, Scenario>> = {
   otherProfileTerminalGetsOnlyItsId,
   paneListDescribesPanes,
   unknownCommandIsAUsageError,
+  ...splitScenarios,
   prepareReload,
 };

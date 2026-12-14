@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
-import { activity, folderOf, paneLabel, programOf } from '../../src/domain/label';
+import { activity, folderOf, paneIdOfLabel, paneLabel, programOf } from '../../src/domain/label';
 
 const claude = programOf('claude');
 const bash = programOf('bash');
@@ -84,5 +84,18 @@ describe('programOf', () => {
   it('reads the name from a process path or a login shell', () => {
     assert.equal(programOf('/usr/bin/zsh').name, 'zsh');
     assert.equal(programOf('-bash').name, 'bash');
+  });
+});
+
+describe('paneIdOfLabel', () => {
+  it('reads the id a label starts with, as published with no-break spaces', () => {
+    assert.equal(paneIdOfLabel('2\u00a0·\u00a0Fix login bug\u00a0·\u00a0vsc-pane'), 2);
+    assert.equal(paneIdOfLabel('12 · npm · web'), 12);
+    assert.equal(paneIdOfLabel('7'), 7);
+  });
+
+  it('gives undefined for a label without a leading id', () => {
+    assert.equal(paneIdOfLabel('bash'), undefined);
+    assert.equal(paneIdOfLabel('2fa · x'), undefined);
   });
 });

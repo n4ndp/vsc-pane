@@ -5,10 +5,12 @@ import { join } from 'node:path';
 import * as vscode from 'vscode';
 import { exposedApi } from '../domain/extension-api';
 import { describePanes } from '../domain/pane-list';
-import { encodeError, encodeResult, parseRequest } from '../domain/protocol';
+import { encodeError, encodeResult, parseRequest, ProtocolFailure, type ProtocolError, type Request } from '../domain/protocol';
 import { listenOnLines, SocketInUseError, type LineHandler } from './line-server';
 import { createPaneRegistry, type PaneRegistry } from './panes';
 import { isProcessAlive } from '../platform/processes';
+import { editorTabs, processTerminals } from './terminals';
+import { createWorkbench, type Workbench } from './workbench';
 import { confirmDefaultProfile, installDefaultProfile, refreshInstalledProfile, relayTerminalOptions, writeCliLauncher, writeLauncher, type RelayLaunch } from './relay-launch';
 
 export interface VshellApi {
@@ -19,6 +21,7 @@ export interface VshellApi {
 
 const socketPathKey = 'vsc-shell.socketPath';
 const hostAttachGraceMs = 2000;
+const workbenchTimeoutMs = 15000;
 
 let server: Server | undefined;
 
@@ -46,38 +49,41 @@ async function listenForWindow(memento: vscode.Memento, env: NodeJS.ProcessEnv, 
   }
 }
 
-function handleLine(panes: PaneRegistry): (line: string, reply: (text: string) => void) => void {
+function respond(request: Request, panes: PaneRegistry, workbench: Workbench): Promise<unknown> {
+  switch (request.method) {
+    case 'host.attach':
+      return Promise.resolve({ paneId: panes.attachHost(request.hostPid, request.shellPid) });
+    case 'pane.list':
+      return listPanes(panes).then((list) => ({ panes: list }));
+    case 'pane.split':
+      return workbench.split(request);
+    case 'pane.new':
+      return workbench.newTab(request);
+  }
+}
+
+const errorOf = (error: unknown): ProtocolError => (error instanceof ProtocolFailure ? error.error : { code: 'internal_error', message: String(error) });
+
+function handleLine(panes: PaneRegistry, workbench: Workbench): LineHandler {
   return (line, reply) => {
     const request = parseRequest(line);
     if ('error' in request) {
       reply(encodeError(request.error));
       return;
     }
-    if (request.method === 'host.attach') {
-      reply(encodeResult({ paneId: panes.attachHost(request.hostPid, request.shellPid) }));
-      return;
-    }
-    listPanes(panes).then(
-      (list) => {
-        reply(encodeResult({ panes: list }));
+    respond(request, panes, workbench).then(
+      (result) => {
+        reply(encodeResult(result));
       },
       (error: unknown) => {
-        reply(encodeError({ code: 'internal_error', message: `cannot list panes: ${String(error)}` }));
+        reply(encodeError(errorOf(error)));
       },
     );
   };
 }
 
-function editorTabs(): { label: string; column: number }[] {
-  return vscode.window.tabGroups.all.flatMap((group) =>
-    group.tabs.filter((tab) => tab.input instanceof vscode.TabInputTerminal).map((tab) => ({ label: tab.label, column: group.viewColumn })),
-  );
-}
-
 async function listPanes(panes: PaneRegistry): Promise<ReturnType<typeof describePanes>> {
-  const terminals = await Promise.all(
-    vscode.window.terminals.map(async (terminal) => ({ name: terminal.name, processId: (await terminal.processId) ?? 0, active: vscode.window.activeTerminal === terminal })),
-  );
+  const terminals = (await processTerminals()).map(({ terminal, processId }) => ({ name: terminal.name, processId, active: vscode.window.activeTerminal === terminal }));
   return describePanes({ terminals, editorTabs: editorTabs(), identityOf: (processId) => panes.identityOf(processId) });
 }
 
@@ -106,16 +112,17 @@ function numberTerminals(panes: PaneRegistry): vscode.Disposable {
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<VshellApi | undefined> {
+  const storageDir = context.globalStorageUri.fsPath;
+  const relayEntry = context.asAbsolutePath(join('out', 'src', 'host', 'relay.js'));
+  const launch: RelayLaunch = { executable: process.execPath, launcher: writeLauncher(storageDir, relayEntry) };
   const panes = createPaneRegistry(context.workspaceState, isProcessAlive);
-  const listening = await listenForWindow(context.workspaceState, process.env, handleLine(panes));
+  const workbench = createWorkbench({ panes, relayOptions: () => relayTerminalOptions(launch), timeoutMs: workbenchTimeoutMs });
+  const listening = await listenForWindow(context.workspaceState, process.env, handleLine(panes, workbench));
   const socketPath = listening.socketPath;
   server = listening.server;
   context.environmentVariableCollection.replace('VSHELL_SOCKET', socketPath);
-  const storageDir = context.globalStorageUri.fsPath;
   const cliBin = writeCliLauncher(storageDir, process.execPath, context.asAbsolutePath(join('out', 'src', 'cli', 'vshell.js')));
   context.environmentVariableCollection.prepend('PATH', `${cliBin}:`);
-  const relayEntry = context.asAbsolutePath(join('out', 'src', 'host', 'relay.js'));
-  const launch: RelayLaunch = { executable: process.execPath, launcher: writeLauncher(storageDir, relayEntry) };
   await refreshInstalledProfile(launch);
   context.subscriptions.push(
     releaseClosedPanes(panes),

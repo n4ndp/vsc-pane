@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
 import type { VshellApi } from '../../src/extension/activate';
@@ -50,3 +51,24 @@ export async function closeAllTerminals(): Promise<void> {
   });
   await waitFor(() => vscode.window.terminals.length === 0, 'all terminals closed');
 }
+
+export interface ListedPane {
+  readonly id: number;
+  readonly label: string;
+  readonly location: string;
+  readonly column?: number;
+  readonly captured: boolean;
+  readonly focused: boolean;
+}
+
+export async function runInTerminal(terminal: vscode.Terminal, command: string, outputName: string): Promise<{ stdout: string; stderr: string; status: string }> {
+  const stdout = scratchFile(`${outputName}.out`);
+  const stderr = scratchFile(`${outputName}.err`);
+  const status = scratchFile(`${outputName}.status`);
+  terminal.sendText(`${command} > '${stdout}' 2> '${stderr}'; echo $? > '${status}'`);
+  await waitFor(() => existsSync(status) && readFileSync(status, 'utf8').endsWith('\n'), `"${command}" to finish`);
+  return { stdout: readFileSync(stdout, 'utf8'), stderr: readFileSync(stderr, 'utf8'), status: readFileSync(status, 'utf8').trim() };
+}
+
+export const paneIdOf = (terminal: vscode.Terminal): number => Number(/^(\d+)( · |$)/.exec(nameOf(terminal))?.[1] ?? Number.NaN);
+export const hasPaneLabel = (terminal: vscode.Terminal): boolean => /^\d+ · /.test(nameOf(terminal));
