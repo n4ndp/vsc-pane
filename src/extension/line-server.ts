@@ -1,17 +1,25 @@
 import { chmodSync, lstatSync, mkdirSync, rmSync } from 'node:fs';
 import { createConnection, createServer, type Server, type Socket } from 'node:net';
 import { dirname } from 'node:path';
-import { encodeError } from '../domain/protocol';
+import { encodeError, maxLineLength } from '../domain/protocol';
 
-export type LineHandler = (line: string, reply: (text: string) => void) => void;
+export interface LineConnection {
+  reply(text: string): void;
+}
+
+export interface LineHandlers {
+  readonly onLine: (line: string) => void;
+  readonly onClose: () => void;
+}
+
+// Each connection gets its own handlers, so a relay's later lines are tied to the attach it sent first.
+export type ConnectionHandler = (connection: LineConnection) => LineHandlers;
 
 export class SocketInUseError extends Error {
   constructor(readonly socketPath: string) {
     super(`another process is serving ${socketPath}`);
   }
 }
-
-const maxLineLength = 1024 * 1024;
 
 // Only the user may reach the socket: its directory is private, like ssh-agent's, and must not be a link elsewhere.
 export function privateDirectory(directory: string): string {
@@ -35,13 +43,15 @@ function isServed(socketPath: string): Promise<boolean> {
   });
 }
 
-function serveConnection(socket: Socket, onLine: LineHandler): void {
+function serveConnection(socket: Socket, onConnection: ConnectionHandler): void {
   let buffered = '';
   const reply = (text: string): void => {
     if (socket.writable) socket.write(text);
   };
+  const { onLine, onClose } = onConnection({ reply });
   socket.setEncoding('utf8');
   socket.on('error', () => undefined);
+  socket.on('close', onClose);
   socket.on('data', (data: string) => {
     const lines = (buffered + data).split('\n');
     buffered = lines.pop() ?? '';
@@ -51,18 +61,18 @@ function serveConnection(socket: Socket, onLine: LineHandler): void {
       return;
     }
     lines.filter((line) => line.trim() !== '').forEach((line) => {
-      onLine(line, reply);
+      onLine(line);
     });
   });
 }
 
 // A socket file that still answers belongs to another window; only a dead one is replaced.
-export async function listenOnLines(socketPath: string, onLine: LineHandler): Promise<Server> {
+export async function listenOnLines(socketPath: string, onConnection: ConnectionHandler): Promise<Server> {
   privateDirectory(dirname(socketPath));
   if (await isServed(socketPath)) throw new SocketInUseError(socketPath);
   rmSync(socketPath, { force: true });
   const server = createServer((socket) => {
-    serveConnection(socket, onLine);
+    serveConnection(socket, onConnection);
   });
   return new Promise((resolve, reject) => {
     server.once('error', reject);
