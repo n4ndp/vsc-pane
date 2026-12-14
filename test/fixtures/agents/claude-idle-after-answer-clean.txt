@@ -1,0 +1,21 @@
+
+ ▐▛███▛█   Claude Code v2.1.332
+▝▜██████▀  Haiku 5.5 · Claude Pro
+ ▝▝   ▝▝   /home/user/Proyectos/general/vsc-pane-playground
+
+
+❯ Reply with exactly the word PONG and nothing else. Do not use any tools.                    
+
+● PONG
+
+✻ Brewed for 1s · done 18:03
+
+
+
+
+  subagentStatusLine is deprecated in favor of mods and will stop working in a future relea…
+──────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+──────────────────────────────────────────────────────────────────────────────────────────────
+  vsc-pane-playground | Haiku 5.5 · medium | ctx ░░░░░░░░░░ 0% | $0.00 · 0m
+  ⏸ manual mode on · ← for agents
