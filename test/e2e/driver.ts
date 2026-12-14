@@ -15,9 +15,11 @@ function openTerminalBeforeActivation(scratch: string): void {
 }
 
 // Runs inside a second development extension; the launcher reads results.json because `code` returns on reload.
-export async function start(scratch: string, profile: string): Promise<void> {
+// agentHome is the user's real home, where claude and agy keep their sign-in also when the profile changes HOME.
+export async function start(scratch: string, profile: string, agentHome: string): Promise<void> {
   process.env['VSHELL_E2E_SCRATCH'] = scratch;
   process.env['VSHELL_E2E_PROFILE'] = profile;
+  process.env['VSHELL_E2E_AGENT_HOME'] = agentHome;
   openTerminalBeforeActivation(scratch);
   await new Promise((resolve) => setTimeout(resolve, settleDelayMs));
   const outcomes = await runSuite().catch((error: unknown) => [{ name: 'suite', error: String(error) }]);

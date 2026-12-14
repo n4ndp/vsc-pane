@@ -10,8 +10,8 @@ export const timeoutMs = 25000;
 
 export const pause = (milliseconds: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-export async function waitFor(condition: () => boolean, description: string): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
+export async function waitFor(condition: () => boolean, description: string, limitMs = timeoutMs): Promise<void> {
+  const deadline = Date.now() + limitMs;
   while (!condition()) {
     if (Date.now() > deadline) throw new Error(`timed out waiting for ${description}`);
     await pause(pollIntervalMs);
@@ -62,14 +62,28 @@ export interface ListedPane {
   readonly focused: boolean;
 }
 
-export async function runInTerminal(terminal: vscode.Terminal, command: string, outputName: string): Promise<{ stdout: string; stderr: string; status: string }> {
+export interface CommandRun {
+  readonly outputName: string;
+  readonly limitMs: number;
+}
+
+export interface CommandOutput {
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly status: string;
+}
+
+// Commands that wait for an agent take longer than the default limit, so the limit is given per command.
+export async function runInTerminalWithin(terminal: vscode.Terminal, command: string, { outputName, limitMs }: CommandRun): Promise<CommandOutput> {
   const stdout = scratchFile(`${outputName}.out`);
   const stderr = scratchFile(`${outputName}.err`);
   const status = scratchFile(`${outputName}.status`);
   terminal.sendText(`${command} > '${stdout}' 2> '${stderr}'; echo $? > '${status}'`);
-  await waitFor(() => existsSync(status) && readFileSync(status, 'utf8').endsWith('\n'), `"${command}" to finish`);
+  await waitFor(() => existsSync(status) && readFileSync(status, 'utf8').endsWith('\n'), `"${command}" to finish`, limitMs);
   return { stdout: readFileSync(stdout, 'utf8'), stderr: readFileSync(stderr, 'utf8'), status: readFileSync(status, 'utf8').trim() };
 }
+
+export const runInTerminal = (terminal: vscode.Terminal, command: string, outputName: string): Promise<CommandOutput> => runInTerminalWithin(terminal, command, { outputName, limitMs: timeoutMs });
 
 export async function vshellError(caller: vscode.Terminal, args: string, outputName: string): Promise<{ status: string; error: { code: string; message: string } }> {
   const { stdout, stderr, status } = await runInTerminal(caller, `vshell ${args}`, outputName);

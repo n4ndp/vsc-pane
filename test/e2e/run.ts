@@ -24,7 +24,7 @@ function readSettings(argv: readonly string[], env: NodeJS.ProcessEnv): RunSetti
     codeExecutable: env['VSHELL_E2E_CODE'] ?? '/usr/share/code/code',
     profiles: requested.length > 0 ? requested : ['user', 'clean'],
     keepScratch: env['VSHELL_E2E_KEEP'] === '1',
-    timeoutMs: Number(env['VSHELL_E2E_TIMEOUT_MS'] ?? '480000'),
+    timeoutMs: Number(env['VSHELL_E2E_TIMEOUT_MS'] ?? '900000'),
   };
 }
 
@@ -55,7 +55,8 @@ function writeDriverExtension(scratch: string, profile: ProfileName): string {
   const manifest = { name: 'vsc-shell-e2e-driver', publisher: 'n4ndp', version: '0.0.0', engines: { vscode: '^1.150.0' }, main: './driver.js', activationEvents: ['*'] };
   writeFileSync(join(driverDir, 'package.json'), JSON.stringify(manifest));
   const entry = join(repositoryRoot, 'out', 'test', 'e2e', 'driver.js');
-  writeFileSync(join(driverDir, 'driver.js'), `exports.activate = () => { void require(${JSON.stringify(entry)}).start(${JSON.stringify(scratch)}, ${JSON.stringify(profile)}); };\n`);
+  const inputs = [scratch, profile, homedir()].map((value) => JSON.stringify(value)).join(', ');
+  writeFileSync(join(driverDir, 'driver.js'), `exports.activate = () => { void require(${JSON.stringify(entry)}).start(${inputs}); };\n`);
   return driverDir;
 }
 
