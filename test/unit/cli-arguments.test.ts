@@ -61,6 +61,14 @@ describe('parseCommand', () => {
     assert.deepEqual(parseCommand(['pane', 'split', '--direction', 'up', '--pane', '0']), expected);
   });
 
+  it('reads "pane focus" with the pane to focus', () => {
+    assert.deepEqual(parseCommand(['pane', 'focus', '--pane', '4']), { method: 'pane.focus', pane: 4 });
+  });
+
+  it('rejects "pane focus" without a pane', () => {
+    assert.deepEqual(parseCommand(['pane', 'focus']), { error: { code: 'usage', message: '"pane focus" needs --pane <id>' } });
+  });
+
   it('rejects an option without its value', () => {
     assert.deepEqual(parseCommand(['pane', 'new', '--pane']), { error: { code: 'usage', message: `"pane new": Option '--pane <value>' argument missing; run "vshell --help"` } });
   });

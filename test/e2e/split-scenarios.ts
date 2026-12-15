@@ -38,10 +38,10 @@ function leafRects(node: LayoutNode, orientation: number, rect: Rect): Rect[] {
   });
 }
 
-const groupOf = (terminal: vscode.Terminal): vscode.TabGroup | undefined =>
+export const groupOf = (terminal: vscode.Terminal): vscode.TabGroup | undefined =>
   vscode.window.tabGroups.all.find((group) => group.tabs.some((tab) => tab.input instanceof vscode.TabInputTerminal && tab.label === terminal.name));
 
-const paneWithId = (id: number): vscode.Terminal | undefined => vscode.window.terminals.find((terminal) => paneIdOf(terminal) === id);
+export const paneWithId = (id: number): vscode.Terminal | undefined => vscode.window.terminals.find((terminal) => paneIdOf(terminal) === id);
 
 async function rectOf(id: number): Promise<Rect> {
   const layout = await vscode.commands.executeCommand<LayoutNode & { orientation: number }>('vscode.getEditorLayout');
@@ -66,9 +66,9 @@ async function assertSide(created: number, direction: string, anchor: number): P
   assert.ok(sides[direction]?.(createdRect, anchorRect), `pane ${String(created)} is ${direction} of pane ${String(anchor)}: ${JSON.stringify({ createdRect, anchorRect })}`);
 }
 
-const activeTabLabel = (): string | undefined => vscode.window.tabGroups.activeTabGroup.activeTab?.label;
+export const activeTabLabel = (): string | undefined => vscode.window.tabGroups.activeTabGroup.activeTab?.label;
 
-async function resetEditorArea(): Promise<void> {
+export async function resetEditorArea(): Promise<void> {
   vscode.window.terminals.forEach((terminal) => {
     terminal.dispose();
   });
@@ -79,7 +79,7 @@ async function resetEditorArea(): Promise<void> {
   await waitFor(() => vscode.window.tabGroups.all.length === 1, `a single editor group, seen ${String(vscode.window.tabGroups.all.length)}`);
 }
 
-async function openCaller(): Promise<vscode.Terminal> {
+export async function openCaller(): Promise<vscode.Terminal> {
   const api = await vshellApi();
   const caller = await openTerminal({ ...api.relayTerminalOptions(), location: { viewColumn: vscode.ViewColumn.Active } });
   await waitFor(() => hasPaneLabel(caller) && activeTabLabel() === caller.name, 'the caller labelled and focused');
@@ -87,7 +87,7 @@ async function openCaller(): Promise<vscode.Terminal> {
   return caller;
 }
 
-async function vshell(caller: vscode.Terminal, args: string, outputName: string): Promise<number> {
+export async function vshell(caller: vscode.Terminal, args: string, outputName: string): Promise<number> {
   const { stdout, stderr, status } = await runInTerminal(caller, `vshell ${args}`, outputName);
   assert.equal(status, '0', `vshell ${args} failed: ${stderr}`);
   const { id } = JSON.parse(stdout) as { id: number };

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import * as vscode from 'vscode';
 import { agentAfterReloadScenarios, agentReloadPreparation, agentScenarios } from './agent-scenarios';
 import { ioScenarios } from './io-scenarios';
+import { focusScenarios } from './focus-scenarios';
 import { splitScenarios } from './split-scenarios';
 import { closeAllTerminals, hasPaneLabel, nameOf, openTerminal, paneIdOf, pause, runInTerminal, scratchFile, timeoutMs, vshellApi, waitFor, type ListedPane } from './support';
 
@@ -261,6 +262,7 @@ export const scenarios: Readonly<Record<string, Scenario>> = {
   paneListDescribesPanes,
   unknownCommandIsAUsageError,
   ...splitScenarios,
+  ...focusScenarios,
   ...ioScenarios,
   ...agentScenarios,
   prepareReload,

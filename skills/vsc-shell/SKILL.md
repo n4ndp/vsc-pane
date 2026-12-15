@@ -31,7 +31,8 @@ Every command prints one JSON object on stdout. Errors print `{"error": {"code":
 - `--pane <id>` defaults to the pane running `vshell`, so a command without it acts on the caller.
 - `vshell pane list` returns `{"panes": [{"id", "label", "location", "column", "captured", "focused"}]}`; `location` is `editor` or `panel`.
 - A pane with `"captured": false` was not started through vsc-shell: `read`, `state`, `wait` and `prompt` answer it with code `uncaptured`. Panes opened by `vshell` are always captured.
-- `split` and `new` print `{"id": <id>}`, start in the directory of the pane they open next to, and keep the user's focus on the calling pane.
+- `split` and `new` print `{"id": <id>}`, start in the directory of the pane they open next to, and leave the keyboard focus where it was, so opening a pane never takes the user's focus. One limit: when the user goes from a panel terminal back to the same file with the keyboard and has not typed or clicked in it yet, the focus returns to the panel terminal.
+- `vshell pane focus --pane <id>` moves the keyboard focus to a pane; use it only when the user asks to see that pane.
 
 ## Choose the command
 
@@ -39,6 +40,7 @@ Every command prints one JSON object on stdout. Errors print `{"error": {"code":
 | --- | --- |
 | Open a pane beside a pane | `vshell pane split --direction right --command "<cmd>"` (`left`, `right`, `up`, `down`) |
 | Open a pane as a tab in the same group | `vshell pane new --command "<cmd>"` |
+| Show a pane to the user | `vshell pane focus --pane <id>` |
 | Read what a pane shows | `vshell pane read --pane <id> --lines 120` or `--source visible` |
 | Type text without Enter | `vshell pane send-text --pane <id> --text "<text>"` |
 | Press keys | `vshell pane send-keys --pane <id> --keys "ctrl+c"` |
