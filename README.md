@@ -24,6 +24,21 @@ $ vshell pane prompt --pane 2 --wait --text "go on"  # prompt the agent in pane 
 
 Opening a pane leaves the keyboard focus where it was. Panes can live in the editor area or in the terminal panel. Run `vshell --help` for every option.
 
+## Keybindings
+
+The extension adds Herdr-style keybindings that also work while a terminal has the focus. `h`, `j`, `k` and `l` stand for left, down, up and right.
+
+| Keys | Action |
+| --- | --- |
+| `ctrl+alt+n` | Open a terminal as a new tab |
+| `ctrl+alt+h/j/k/l` | Open a terminal in a new editor group on that side |
+| `alt+h/j/k/l` | Focus the editor group on that side |
+| `alt+shift+h/j/k/l` | Move the active editor group to that side |
+| `ctrl+alt+z` | Maximize or restore the active editor group |
+| `ctrl+alt+x` | Close the active tab |
+
+They work in a focused terminal because the extension lists their commands in `terminal.integrated.commandsToSkipShell`. A value of that setting in your own settings replaces the extension's list, so add `runCommands` and the `workbench.action.*` commands above to it.
+
 ## Get started
 
 Run **vsc-shell: Use as Default Terminal Profile** from the Command Palette and confirm. New terminals then start through vsc-shell, keep their number across window reloads, and can be read by `vshell pane read`.

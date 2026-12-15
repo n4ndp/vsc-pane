@@ -5,6 +5,7 @@ import * as vscode from 'vscode';
 import { agentAfterReloadScenarios, agentReloadPreparation, agentScenarios } from './agent-scenarios';
 import { ioScenarios } from './io-scenarios';
 import { focusScenarios } from './focus-scenarios';
+import { keybindingScenarios } from './keybinding-scenarios';
 import { splitScenarios } from './split-scenarios';
 import { closeAllTerminals, hasPaneLabel, nameOf, openTerminal, paneIdOf, pause, runInTerminal, scratchFile, timeoutMs, vshellApi, waitFor, type ListedPane } from './support';
 
@@ -265,6 +266,7 @@ export const scenarios: Readonly<Record<string, Scenario>> = {
   ...focusScenarios,
   ...ioScenarios,
   ...agentScenarios,
+  ...keybindingScenarios,
   prepareReload,
   ...agentReloadPreparation,
 };
