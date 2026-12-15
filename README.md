@@ -27,6 +27,10 @@ Panes can live in the editor area or in the terminal panel. Run `vshell --help` 
 
 Run **vsc-shell: Use as Default Terminal Profile** from the Command Palette and confirm. New terminals then start through vsc-shell, keep their number across window reloads, and can be read by `vshell pane read`.
 
+## Agent skill
+
+The `vsc-shell` skill teaches coding agents to use `vshell`. Install it for Claude Code and other agents with `npx skills add n4ndp/vsc-pane --skill vsc-shell -g`, or let an agent read it with `vshell --skill`, which prints the copy that matches the installed extension.
+
 ## Development
 
 ```console

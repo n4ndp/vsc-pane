@@ -13,6 +13,10 @@ describe('parseCommand', () => {
     assert.deepEqual(parseCommand([]), { help: true });
   });
 
+  it('reads "--skill" as a command', () => {
+    assert.deepEqual(parseCommand(['--skill']), { skill: true });
+  });
+
   it('rejects an unknown command', () => {
     assert.deepEqual(parseCommand(['pane', 'explode']), { error: { code: 'usage', message: 'unknown command "pane explode"; run "vshell --help"' } });
   });

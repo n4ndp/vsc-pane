@@ -13,7 +13,7 @@ export type CliRequest =
   | ({ readonly method: 'pane.wait'; readonly pane: number | undefined } & WaitCondition)
   | { readonly method: 'pane.prompt'; readonly pane: number | undefined; readonly text: string; readonly wait: WaitCondition | undefined };
 
-export type CliCommand = CliRequest | { readonly help: true } | { readonly error: { readonly code: 'usage'; readonly message: string } };
+export type CliCommand = CliRequest | { readonly help: true } | { readonly skill: true } | { readonly error: { readonly code: 'usage'; readonly message: string } };
 
 export const helpText = `vshell: talk to the terminals of this VS Code window
 
@@ -39,6 +39,7 @@ Usage:
         [--wait [--until <states>]         --wait waits for the agent to answer it
         [--timeout <ms>]]
   vshell --help                            Show this help
+  vshell --skill                           Print the agent skill that matches this vshell
 
 Options:
   --pane <id>        The pane to act on or open next to; defaults to the pane running vshell
@@ -63,6 +64,8 @@ prompt pastes the text, presses Enter and prints the state after Enter. It refus
 it waits for the agent to start working on the prompt (within 5 s, else
 "agent_prompt_stalled") and then for --until (idle,blocked by default).
 Run vshell inside a terminal of a VS Code window where the vsc-shell extension is active.
+
+Are you an AI agent? Skip this if the vsc-shell skill is already in your context; otherwise run: vshell --skill
 `;
 
 interface OptionValues {
@@ -188,5 +191,6 @@ function readOptions(name: string, args: readonly string[]): CliCommand {
 export function parseCommand(argv: readonly string[]): CliCommand {
   const [group, action, ...rest] = argv;
   if (group === undefined || group === '--help' || group === '-h') return { help: true };
+  if (group === '--skill' && action === undefined) return { skill: true };
   return readOptions([group, action].filter((word) => word !== undefined).join(' '), rest);
 }

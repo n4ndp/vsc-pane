@@ -1,7 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
+import { join } from 'node:path';
 import { ancestorPids } from '../platform/processes';
 import { helpText, parseCommand, standardInputText, typedText, type CliRequest } from './arguments';
 
+// The skill ships inside the extension next to this CLI, so the printed copy always matches its commands.
+const skillPath = join(__dirname, '..', '..', '..', 'skills', 'vsc-shell', 'SKILL.md');
 const usageExitCode = 2;
 const failureExitCode = 1;
 
@@ -64,6 +68,10 @@ async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<vo
   const command = parseCommand(argv);
   if ('help' in command) {
     process.stdout.write(helpText);
+    return;
+  }
+  if ('skill' in command) {
+    process.stdout.write(readFileSync(skillPath, 'utf8'));
     return;
   }
   if ('error' in command) {
