@@ -4,14 +4,14 @@ import { join } from 'node:path';
 import * as vscode from 'vscode';
 import { closeAllTerminals, hasPaneLabel, openTerminal, paneIdOf, runInTerminalWithin, scratchFile, timeoutMs, vshellApi, waitFor, type CommandOutput } from './support';
 
-// A real agent takes seconds to start, plus the 3 s in which its state is not read yet; a turn of a small model is short.
+// A real agent takes seconds to start, plus the 3 s in which its state is not read yet; a short turn takes seconds.
 const agentStartMs = 90000;
 const agentTurnMs = 180000;
 const cliSlackMs = 15000;
 
 // The agents run without the user's settings, hooks, plugins and MCP servers, so test prompts reach none of them.
-const claudeCommand = 'claude --model haiku --permission-mode default --setting-sources project,local --strict-mcp-config';
-const agyCommand = 'agy --model gemini-4-neon-low';
+const claudeCommand = 'claude --model sonnet --effort medium --permission-mode default --setting-sources project,local --strict-mcp-config';
+const agyCommand = 'agy --model gemini-4-hydrogen-medium';
 const pongPrompt = 'Reply with exactly the word PONG and nothing else. Do not use any tools.';
 
 interface AgentStatus {
@@ -153,6 +153,44 @@ async function agyAnswersAPrompt(): Promise<void> {
   assert.ok(answeredPong(answer), `PONG on its own line in ${JSON.stringify(answer)}`);
 }
 
+const pingPrompt = 'Reply with exactly the word PING and nothing else. Do not use any tools.';
+const answeredPing = (lines: readonly string[]): boolean => lines.some((line) => /^\W*PING\W*$/.test(line.trim()));
+
+// agy draws inline on the normal screen and opens panels such as /help on the alternate screen; after one, its turns must
+// still end in idle.
+async function agyStateFollowsItsInlineScreen(): Promise<void> {
+  const caller = await openCaller({ viewColumn: vscode.ViewColumn.Active });
+  const cli = vshellIn(caller);
+  const agy = await startAgent(cli, launch(agentDirectory(), agyCommand), 'agy-inline');
+  assert.equal((await cli.ok<AgentStatus>(waitArgs(agy, 'idle', agentStartMs), 'agy-inline-ready', agentStartMs)).state, 'idle');
+  await cli.ok(`pane send-text --pane ${String(agy)} --text /help`, 'agy-help-type');
+  await cli.ok(`pane send-keys --pane ${String(agy)} --keys enter`, 'agy-help-open');
+  await waitForScreen(cli, agy, { shows: (text) => text.includes('Quick Reference'), outputName: 'agy-help-shown' });
+  await cli.ok(`pane send-keys --pane ${String(agy)} --keys esc`, 'agy-help-close');
+  assert.equal((await cli.ok<AgentStatus>(waitArgs(agy, 'idle', agentStartMs), 'agy-help-closed', agentStartMs)).state, 'idle');
+  const pong = await cli.ok<AgentStatus>(`pane prompt --pane ${String(agy)} --wait --timeout ${String(agentTurnMs)} --text ${quote(pongPrompt)}`, 'agy-inline-pong', agentTurnMs);
+  assert.deepEqual({ agent: pong.agent, state: pong.state }, { agent: 'agy', state: 'idle' }, JSON.stringify(pong));
+  assert.ok(answeredPong(await screenLines(cli, agy, 'agy-inline-pong-read')), 'PONG on its own line');
+  const ping = await cli.ok<AgentStatus>(`pane prompt --pane ${String(agy)} --wait --timeout ${String(agentTurnMs)} --text ${quote(pingPrompt)}`, 'agy-inline-ping', agentTurnMs);
+  assert.deepEqual({ agent: ping.agent, state: ping.state }, { agent: 'agy', state: 'idle' }, JSON.stringify(ping));
+  assert.ok(answeredPing(await screenLines(cli, agy, 'agy-inline-ping-read')), 'PING on its own line');
+  assert.equal((await cli.ok<AgentStatus>(`pane state --pane ${String(agy)}`, 'agy-inline-state')).state, 'idle');
+}
+
+interface ExpectedScreen {
+  readonly shows: (text: string) => boolean;
+  readonly outputName: string;
+}
+
+async function waitForScreen(cli: Vshell, id: number, { shows, outputName }: ExpectedScreen): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (let attempt = 1; Date.now() < deadline; attempt += 1) {
+    const { text } = await cli.ok<{ text: string }>(`pane read --pane ${String(id)} --source visible`, `${outputName}-${String(attempt)}`);
+    if (shows(text)) return;
+  }
+  assert.fail(`pane ${String(id)} never showed the expected screen`);
+}
+
 async function agentCommandsReportErrors(): Promise<void> {
   const caller = await openCaller({ viewColumn: vscode.ViewColumn.Active });
   const cli = vshellIn(caller);
@@ -209,6 +247,7 @@ export const agentScenarios = {
   claudeFolderTrustBlocksUntilAnswered,
   agyFolderTrustBlocksInThePanel,
   agyAnswersAPrompt,
+  agyStateFollowsItsInlineScreen,
 };
 
 export const agentReloadPreparation = { prepareAgentReload };
