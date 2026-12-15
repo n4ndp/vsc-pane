@@ -69,6 +69,8 @@ export type SplitRequest = { readonly method: 'pane.split'; readonly direction: 
 
 export type NewTabRequest = { readonly method: 'pane.new' } & PaneTarget;
 
+export type FocusRequest = { readonly method: 'pane.focus' } & PaneAddress;
+
 export interface HostScreen {
   readonly columns: number;
   readonly rows: number;
@@ -96,7 +98,8 @@ export type Request =
   | SendKeysRequest
   | StateRequest
   | WaitRequest
-  | PromptRequest;
+  | PromptRequest
+  | FocusRequest;
 
 export type ParsedRequest = Request | { readonly error: ProtocolError };
 
@@ -221,6 +224,7 @@ const readers: Readonly<Record<string, (message: Message) => Request>> = {
   'pane.state': (message) => ({ method: 'pane.state', ...paneAddress(message) }),
   'pane.wait': (message) => ({ method: 'pane.wait', ...paneAddress(message), ...waitCondition(message) }),
   'pane.prompt': (message) => ({ method: 'pane.prompt', ...paneAddress(message), text: nonEmptyText(message), wait: promptWait(message) }),
+  'pane.focus': (message) => ({ method: 'pane.focus', ...paneAddress(message), pane: positiveInteger(message, 'pane') }),
 };
 
 function readRequest(message: Message): ParsedRequest {

@@ -16,6 +16,7 @@ import { bundledManifests } from '../domain/manifests/bundled';
 import { createScreenRegistry, type ScreenRegistry } from './screens';
 import { isProcessAlive, realPath } from '../platform/processes';
 import { editorTabs, processTerminals } from './terminals';
+import { createFocusTracker } from './focus';
 import { createWorkbench, type Workbench } from './workbench';
 import { confirmDefaultProfile, installDefaultProfile, refreshInstalledProfile, relayTerminalOptions, writeCliLauncher, writeLauncher, type RelayLaunch } from './relay-launch';
 
@@ -110,6 +111,8 @@ async function respond(request: Answerable, context: RequestContext): Promise<un
       return context.services.workbench.split(request);
     case 'pane.new':
       return context.services.workbench.newTab(request);
+    case 'pane.focus':
+      return context.services.workbench.focus(request);
     default:
       return respondForPane(request, context);
   }
@@ -197,7 +200,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vshell
   const launch: RelayLaunch = { executable: process.execPath, launcher: writeLauncher(storageDir, relayEntry) };
   const panes = createPaneRegistry(context.workspaceState, isProcessAlive);
   const screens = createScreenRegistry();
-  const workbench = createWorkbench({ panes, relayOptions: () => relayTerminalOptions(launch), timeoutMs: workbenchTimeoutMs });
+  const focus = createFocusTracker();
+  const workbench = createWorkbench({ panes, focus, relayOptions: () => relayTerminalOptions(launch), timeoutMs: workbenchTimeoutMs });
   const agents = createAgentStates({ screens, shellOf: (hostPid) => panes.shellOf(hostPid), manifests: bundledManifests, naming: agentNaming(bundledManifests, realPath) });
   const io: PaneIoOptions = { panes, screens, reattachMs: relayReattachMs };
   const services: Services = { panes, screens, workbench, paneIo: createPaneIo(io), paneAgents: createPaneAgents(io, agents) };
@@ -209,6 +213,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vshell
   context.environmentVariableCollection.prepend('PATH', `${cliBin}:`);
   await refreshInstalledProfile(launch);
   context.subscriptions.push(
+    focus,
     releaseClosedPanes(panes, screens, agents),
     { dispose: () => { agents.dispose(); } },
     numberTerminals(panes),

@@ -107,6 +107,14 @@ describe('parseRequest', () => {
     assert.deepEqual(parseRequest('{"method":"pane.send-keys","ancestorPids":[7],"keys":["up","f13"]}'), { error: { code: 'bad_request', message: `unknown key "f13"; known keys: ${keyNames.join(', ')}` } });
   });
 
+  it('accepts a focus request for a pane', () => {
+    assert.deepEqual(parseRequest('{"method":"pane.focus","ancestorPids":[7],"pane":2}'), { method: 'pane.focus', ancestorPids: [7], pane: 2 });
+  });
+
+  it('rejects a focus request without the pane to focus', () => {
+    assert.deepEqual(parseRequest('{"method":"pane.focus","ancestorPids":[7]}'), { error: { code: 'bad_request', message: 'pane must be a positive integer' } });
+  });
+
   it('accepts state and wait requests for a pane', () => {
     assert.deepEqual(parseRequest('{"method":"pane.state","ancestorPids":[7],"pane":2}'), { method: 'pane.state', ancestorPids: [7], pane: 2 });
     assert.deepEqual(parseRequest('{"method":"pane.wait","ancestorPids":[7],"until":["idle","blocked"],"timeoutMs":500}'), {

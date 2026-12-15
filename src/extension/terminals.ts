@@ -27,6 +27,8 @@ function activeTerminalTabLabel(): string | undefined {
   return tab?.input instanceof vscode.TabInputTerminal ? tab.label : undefined;
 }
 
+export const isActiveTerminalTab = (terminal: vscode.Terminal): boolean => activeTerminalTabLabel() === terminal.name;
+
 const groupHolds = (group: vscode.TabGroup, label: string): boolean => group.tabs.some((tab) => tab.input instanceof vscode.TabInputTerminal && tab.label === label);
 
 // Group commands follow the focused group, while terminal.show() alone can leave focus in another group.

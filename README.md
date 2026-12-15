@@ -15,13 +15,14 @@ $ vshell pane list                                   # list the panes as JSON
 $ vshell pane split --direction right                # open a pane beside this one
 $ vshell pane split --direction down --pane 2 --command "npm test"
 $ vshell pane new --pane 2                           # open a pane as a new tab next to pane 2
+$ vshell pane focus --pane 2                         # move the keyboard focus to pane 2
 $ vshell pane read --pane 2 --lines 20               # read the last lines of pane 2
 $ vshell pane send-text --pane 2 --text "git status" # type text without pressing Enter
 $ vshell pane send-keys --pane 2 --keys enter        # press keys: enter, up, ctrl+c, ...
 $ vshell pane prompt --pane 2 --wait --text "go on"  # prompt the agent in pane 2, wait for its answer
 ```
 
-Panes can live in the editor area or in the terminal panel. Run `vshell --help` for every option.
+Opening a pane leaves the keyboard focus where it was. Panes can live in the editor area or in the terminal panel. Run `vshell --help` for every option.
 
 ## Get started
 

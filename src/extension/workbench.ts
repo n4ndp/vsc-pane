@@ -1,9 +1,10 @@
 import * as vscode from 'vscode';
 import { paneIdOfLabel } from '../domain/label';
-import { ProtocolFailure, type Direction, type NewTabRequest, type SplitRequest } from '../domain/protocol';
+import { ProtocolFailure, type Direction, type FocusRequest, type NewTabRequest, type SplitRequest } from '../domain/protocol';
 import { createSerialQueue } from '../domain/serial-queue';
 import { settleWithin, waitUntil } from '../domain/wait';
 import { workingDirectory } from '../platform/processes';
+import { keepingFocus, type FocusTracker } from './focus';
 import type { PaneRegistry } from './panes';
 import { resolvePane, type ResolvedPane } from './targets';
 import { closeGroupWhenEmpty, focusTerminal, terminalLocation } from './terminals';
@@ -11,10 +12,12 @@ import { closeGroupWhenEmpty, focusTerminal, terminalLocation } from './terminal
 export interface Workbench {
   split(request: SplitRequest): Promise<{ id: number }>;
   newTab(request: NewTabRequest): Promise<{ id: number }>;
+  focus(request: FocusRequest): Promise<{ id: number }>;
 }
 
 export interface WorkbenchOptions {
   readonly panes: PaneRegistry;
+  readonly focus: FocusTracker;
   readonly relayOptions: () => vscode.TerminalOptions;
   readonly timeoutMs: number;
 }
@@ -37,7 +40,7 @@ const failure = (code: 'anchor_in_panel' | 'anchor_not_found' | 'internal_error'
 
 const noRefresh = (): Promise<void> => Promise.resolve();
 
-export function createWorkbench({ panes, relayOptions, timeoutMs }: WorkbenchOptions): Workbench {
+export function createWorkbench({ panes, focus, relayOptions, timeoutMs }: WorkbenchOptions): Workbench {
   const ui = createSerialQueue();
 
   function sharedLabelFailure(target: ResolvedPane): ProtocolFailure {
@@ -72,11 +75,6 @@ export function createWorkbench({ panes, relayOptions, timeoutMs }: WorkbenchOpt
     return id;
   }
 
-  // The request already failed, so a caller that cannot take focus back does not replace that error.
-  async function focusAfterFailure(caller: vscode.Terminal): Promise<void> {
-    await focusTerminal(caller, timeoutMs).catch(() => undefined);
-  }
-
   async function split(request: SplitRequest): Promise<{ id: number }> {
     const target = await resolvePane(panes, request);
     const location = terminalLocation(target.terminal).location;
@@ -87,10 +85,8 @@ export function createWorkbench({ panes, relayOptions, timeoutMs }: WorkbenchOpt
     const newGroup = vscode.window.tabGroups.activeTabGroup;
     const id = await openPane({ location: { viewColumn: vscode.ViewColumn.Active, preserveFocus: true }, target, command: request.command }).catch(async (error: unknown) => {
       await closeGroupWhenEmpty(newGroup, timeoutMs).catch(() => undefined);
-      await focusAfterFailure(target.caller);
       throw error;
     });
-    await focusTerminal(target.caller, timeoutMs);
     return { id };
   }
 
@@ -101,16 +97,19 @@ export function createWorkbench({ panes, relayOptions, timeoutMs }: WorkbenchOpt
     const location = place.location === 'editor' ? { viewColumn: place.column, preserveFocus: true } : vscode.TerminalLocation.Panel;
     // As for split: a terminal that takes focus while the keyboard is in the panel leaves the panel unable to take it back.
     if (place.location === 'editor') await focusTerminal(target.terminal, timeoutMs);
-    const id = await openPane({ location, target, command: request.command }).catch(async (error: unknown) => {
-      await focusAfterFailure(target.caller);
-      throw error;
-    });
-    await focusTerminal(target.caller, timeoutMs);
+    const id = await openPane({ location, target, command: request.command });
     return { id };
   }
 
+  async function focusPane(request: FocusRequest): Promise<{ id: number }> {
+    const target = await resolvePane(panes, request);
+    await focusTerminal(target.terminal, timeoutMs);
+    return { id: target.id };
+  }
+
   return {
-    split: (request) => ui.run(() => split(request)),
-    newTab: (request) => ui.run(() => newTab(request)),
+    split: (request) => ui.run(() => keepingFocus(focus, timeoutMs, () => split(request))),
+    newTab: (request) => ui.run(() => keepingFocus(focus, timeoutMs, () => newTab(request))),
+    focus: (request) => ui.run(() => focusPane(request)),
   };
 }
