@@ -1,8 +1,8 @@
 import { strict as assert } from 'node:assert';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import * as vscode from 'vscode';
 import { activeTabLabel, groupOf, openCaller, paneWithId, resetEditorArea, vshell } from './split-scenarios';
-import { hasPaneLabel, nameOf, openTerminal, paneIdOf, pause, scratchFile, vshellApi, vshellError, waitFor } from './support';
+import { hasPaneLabel, nameOf, openTerminal, paneIdOf, pause, runInTerminal, scratchFile, vshellApi, vshellError, waitFor, type ListedPane } from './support';
 
 // A focus change caused by a terminal that is still starting arrives late, so focus is checked after a while.
 const focusHoldCheckMs = 800;
@@ -144,6 +144,25 @@ async function paneFocusMovesTheFocus(): Promise<void> {
   assert.deepEqual(await vshellError(caller, 'pane focus', 'focus-usage'), { status: '2', error: { code: 'usage', message: '"pane focus" needs --pane <id>' } });
 }
 
+const listRounds = 8;
+
+// A list issued while a pane is being created must not show the new pane before its tab carries its id.
+async function listDuringNewShowsIds(): Promise<void> {
+  await resetEditorArea();
+  const caller = await openCaller();
+  const lists = Array.from({ length: listRounds }, (_, index) => scratchFile(`lag-list-${String(index)}.out`));
+  const loop = lists.map((file) => `vshell pane list > '${file}'`).join('; ');
+  const { status, stderr } = await runInTerminal(caller, `(vshell pane new > '${scratchFile('lag-new.out')}' & ${loop}; wait)`, 'lag');
+  assert.equal(status, '0', stderr);
+  const created = (JSON.parse(readFileSync(scratchFile('lag-new.out'), 'utf8')) as { id: number }).id;
+  for (const file of lists) {
+    const { panes } = JSON.parse(readFileSync(file, 'utf8')) as { panes: ListedPane[] };
+    for (const pane of panes) assert.match(pane.label, new RegExp(`^${String(pane.id)}( · |$)`), `${file}: pane ${String(pane.id)} is listed with its id in ${JSON.stringify(panes)}`);
+  }
+  const { stdout } = await runInTerminal(caller, 'vshell pane list', 'lag-after');
+  assert.ok((JSON.parse(stdout) as { panes: ListedPane[] }).panes.some((pane) => pane.id === created), `pane ${String(created)} is listed once new returns`);
+}
+
 export const focusScenarios = {
   splitAndNewKeepTextEditorFocus,
   splitKeepsTextEditorInItsOwnGroup,
@@ -151,4 +170,5 @@ export const focusScenarios = {
   splitAndNewKeepEditorPaneFocus,
   splitAndNewKeepPanelPaneFocus,
   paneFocusMovesTheFocus,
+  listDuringNewShowsIds,
 };

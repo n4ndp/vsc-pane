@@ -106,6 +106,8 @@ async function respond(request: Answerable, context: RequestContext): Promise<un
     case 'host.attach':
       return attachHost(request, context.connection, context.services);
     case 'pane.list':
+      // A pane still being created shows its id in its tab only once its creation ends.
+      await context.services.workbench.settled();
       return { panes: await listPanes(context.services.panes) };
     case 'pane.split':
       return context.services.workbench.split(request);
