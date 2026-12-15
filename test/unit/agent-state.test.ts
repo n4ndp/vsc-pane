@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
-import { evaluatesEveryTick, newTrack, noAgent, readAgent, startupGraceMs, trackAgent, type AgentReading, type AgentTrack, type ScreenView } from '../../src/domain/agent-state';
+import { alternateScreenExitHoldMs, evaluatesEveryTick, newTrack, noAgent, readAgent, startupGraceMs, trackAgent, type AgentReading, type AgentTrack, type ScreenView } from '../../src/domain/agent-state';
 import type { AgentState, Classification } from '../../src/domain/detection';
 
 const seen = (state: AgentState, rule: string = state, flags: Partial<Classification> = {}): ScreenView => ({
@@ -120,6 +120,28 @@ describe('readAgent when a full-screen agent leaves the alternate screen', () =>
     assert.equal(readAgent({ track, published: working, now: afterGrace }, seen('idle', 'live_prompt_box', { visibleIdle: true })).state, 'idle');
   });
 
+  // agy 1.5.31 draws inline on the normal screen and uses the alternate screen only for its splash, the trust dialog and
+  // panels such as /help, so a normal screen that lasts past the exit window is the agent's own.
+  it('reads the normal screen again once the agent stays off the alternate screen past the exit window', () => {
+    const track = trackedAgent('agy', 0);
+    const dialog: AgentReading = { agent: 'agy', state: 'blocked', rule: 'trust_prompt' };
+    readAgent({ track, published: noAgent, now: afterGrace }, onAlternateScreen(seen('blocked', 'trust_prompt')));
+    const left = afterGrace + 100;
+    assert.equal(readAgent({ track, published: dialog, now: left }, seen('idle')), dialog);
+    assert.deepEqual(readAgent({ track, published: dialog, now: left + alternateScreenExitHoldMs }, seen('idle')), { agent: 'agy', state: 'idle', rule: 'idle' });
+  });
+
+  it('lets a turn on the normal screen end after the agent left the alternate screen', () => {
+    const track = trackedAgent('agy', 0);
+    readAgent({ track, published: noAgent, now: afterGrace }, onAlternateScreen(seen('idle')));
+    const turn = afterGrace + 100 + alternateScreenExitHoldMs;
+    readAgent({ track, published: noAgent, now: afterGrace + 100 }, seen('idle'));
+    const agyWorking: AgentReading = { agent: 'agy', state: 'working', rule: 'spinner_working' };
+    assert.deepEqual(readAgent({ track, published: noAgent, now: turn }, seen('working', 'spinner_working')), agyWorking);
+    assert.equal(readAgent({ track, published: agyWorking, now: turn + 100 }, seen('idle')), agyWorking);
+    assert.equal(readAgent({ track, published: agyWorking, now: turn + 800 }, seen('idle')).state, 'idle');
+  });
+
   it('forgets the alternate screen when the agent is replaced', () => {
     const track = trackedAgent('agy', 0);
     readAgent({ track, published: noAgent, now: afterGrace }, onAlternateScreen(seen('blocked')));
@@ -134,5 +156,14 @@ describe('evaluatesEveryTick', () => {
     assert.equal(evaluatesEveryTick({ track: trackedAgent('claude', 0), published: noAgent, now: 10 }), true);
     assert.equal(evaluatesEveryTick({ track: trackedAgent('claude', 0), published: { agent: 'claude', state: 'unknown', rule: 'startup_grace' }, now: afterGrace }), true);
     assert.equal(evaluatesEveryTick({ track: trackedAgent('claude', 0), published: working, now: afterGrace }), false);
+  });
+
+  it('asks for evaluation until the exit window after the alternate screen has passed', () => {
+    const track = trackedAgent('agy', 0);
+    const dialog: AgentReading = { agent: 'agy', state: 'blocked', rule: 'trust_prompt' };
+    readAgent({ track, published: noAgent, now: afterGrace }, onAlternateScreen(seen('blocked', 'trust_prompt')));
+    readAgent({ track, published: dialog, now: afterGrace + 100 }, seen('idle'));
+    assert.equal(evaluatesEveryTick({ track, published: dialog, now: afterGrace + 200 }), true);
+    assert.equal(evaluatesEveryTick({ track, published: dialog, now: afterGrace + 100 + alternateScreenExitHoldMs }), false);
   });
 });
