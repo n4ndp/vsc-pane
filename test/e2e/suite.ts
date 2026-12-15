@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { afterReloadScenarios, reloadWindow, scenarios, type Scenario } from './scenarios';
 import { scratchFile } from './support';
+import { supervisorScenarios } from './supervisor-scenarios';
 
 export interface Outcome {
   readonly name: string;
@@ -20,10 +21,11 @@ async function runAll(entries: readonly (readonly [string, Scenario])[]): Promis
   return outcomes;
 }
 
-// VSHELL_E2E_ONLY=name,name runs only those scenarios and skips the reload, for working on one scenario.
+// VSHELL_E2E_ONLY=name,name runs only those scenarios and skips the reload, for working on one scenario; it is also the
+// only way to run the supervisor scenarios, which spend model quota.
 function selectedScenarios(only: string): (readonly [string, Scenario])[] {
   const names = only.split(',');
-  return Object.entries(scenarios).filter(([name]) => names.includes(name));
+  return Object.entries({ ...scenarios, ...supervisorScenarios }).filter(([name]) => names.includes(name));
 }
 
 // A window reload restarts the extension host; the marker carries the first half of the results across it.

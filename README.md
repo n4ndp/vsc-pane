@@ -41,4 +41,4 @@ npm run test:integration
 npm run test:e2e          # opens real VS Code windows; or: npm run test:e2e -- user | clean
 ```
 
-`VSHELL_E2E_ONLY=<scenario>[,<scenario>]` runs only those end-to-end scenarios, and `VSHELL_E2E_KEEP=1` keeps their scratch directory.
+`VSHELL_E2E_ONLY=<scenario>[,<scenario>]` runs only those end-to-end scenarios, and `VSHELL_E2E_KEEP=1` keeps their scratch directory. The supervisor scenarios, where an agent delegates a small project to helper agents it starts with `vshell`, run only when named there and on the `user` profile, because they spend model quota: `VSHELL_E2E_ONLY=supervisorClaudeDelegatesSorting,supervisorAgyDelegatesFibonacci npm run test:e2e -- user`.

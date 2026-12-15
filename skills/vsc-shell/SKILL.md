@@ -93,8 +93,10 @@ When a wait returns `blocked`, read the pane with `--source visible`, show the d
 
 ## Run an ordinary command in another pane
 
+Open a command you run for your own work, such as tests or a demo, as a new tab in your own group, so it stays next to you; split only when the user asks for side-by-side panes:
+
 ```bash
-vshell pane split --direction down --command "npm test"
+vshell pane new --command "npm test"
 vshell pane read --pane <id> --lines 80
 ```
 
