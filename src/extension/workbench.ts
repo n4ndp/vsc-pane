@@ -13,6 +13,7 @@ export interface Workbench {
   split(request: SplitRequest): Promise<{ id: number }>;
   newTab(request: NewTabRequest): Promise<{ id: number }>;
   focus(request: FocusRequest): Promise<{ id: number }>;
+  settled(): Promise<void>;
 }
 
 export interface WorkbenchOptions {
@@ -111,5 +112,6 @@ export function createWorkbench({ panes, focus, relayOptions, timeoutMs }: Workb
     split: (request) => ui.run(() => keepingFocus(focus, timeoutMs, () => split(request))),
     newTab: (request) => ui.run(() => keepingFocus(focus, timeoutMs, () => newTab(request))),
     focus: (request) => ui.run(() => focusPane(request)),
+    settled: () => ui.run(() => Promise.resolve()),
   };
 }
