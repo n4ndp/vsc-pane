@@ -25,7 +25,109 @@
         "title": "Use as Default Terminal Profile",
         "category": "vsc-shell"
       }
-    ]
+    ],
+    "keybindings": [
+      {
+        "key": "ctrl+alt+n",
+        "command": "workbench.action.createTerminalEditor"
+      },
+      {
+        "key": "ctrl+alt+h",
+        "command": "runCommands",
+        "args": {
+          "commands": [
+            "workbench.action.newGroupLeft",
+            "workbench.action.createTerminalEditor"
+          ]
+        }
+      },
+      {
+        "key": "ctrl+alt+j",
+        "command": "runCommands",
+        "args": {
+          "commands": [
+            "workbench.action.newGroupBelow",
+            "workbench.action.createTerminalEditor"
+          ]
+        }
+      },
+      {
+        "key": "ctrl+alt+k",
+        "command": "runCommands",
+        "args": {
+          "commands": [
+            "workbench.action.newGroupAbove",
+            "workbench.action.createTerminalEditor"
+          ]
+        }
+      },
+      {
+        "key": "ctrl+alt+l",
+        "command": "runCommands",
+        "args": {
+          "commands": [
+            "workbench.action.newGroupRight",
+            "workbench.action.createTerminalEditor"
+          ]
+        }
+      },
+      {
+        "key": "alt+h",
+        "command": "workbench.action.focusLeftGroup"
+      },
+      {
+        "key": "alt+j",
+        "command": "workbench.action.focusBelowGroup"
+      },
+      {
+        "key": "alt+k",
+        "command": "workbench.action.focusAboveGroup"
+      },
+      {
+        "key": "alt+l",
+        "command": "workbench.action.focusRightGroup"
+      },
+      {
+        "key": "alt+shift+h",
+        "command": "workbench.action.moveActiveEditorGroupLeft"
+      },
+      {
+        "key": "alt+shift+j",
+        "command": "workbench.action.moveActiveEditorGroupDown"
+      },
+      {
+        "key": "alt+shift+k",
+        "command": "workbench.action.moveActiveEditorGroupUp"
+      },
+      {
+        "key": "alt+shift+l",
+        "command": "workbench.action.moveActiveEditorGroupRight"
+      },
+      {
+        "key": "ctrl+alt+z",
+        "command": "workbench.action.toggleMaximizeEditorGroup"
+      },
+      {
+        "key": "ctrl+alt+x",
+        "command": "workbench.action.closeActiveEditor"
+      }
+    ],
+    "configurationDefaults": {
+      "terminal.integrated.commandsToSkipShell": [
+        "workbench.action.createTerminalEditor",
+        "runCommands",
+        "workbench.action.focusLeftGroup",
+        "workbench.action.focusBelowGroup",
+        "workbench.action.focusAboveGroup",
+        "workbench.action.focusRightGroup",
+        "workbench.action.moveActiveEditorGroupLeft",
+        "workbench.action.moveActiveEditorGroupDown",
+        "workbench.action.moveActiveEditorGroupUp",
+        "workbench.action.moveActiveEditorGroupRight",
+        "workbench.action.toggleMaximizeEditorGroup",
+        "workbench.action.closeActiveEditor"
+      ]
+    }
   },
   "scripts": {
     "build": "tsc -p .",
